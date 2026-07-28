@@ -8,12 +8,24 @@
 #include <Adafruit_NeoPixel.h>
 #include "indicator.h"
 #include "esp_wifi.h"
+#include <Preferences.h>
+#include "calibration_page.h"
 
 #define LED_PIN 10
 #define NUM_LEDS 4
 #define LED_BRIGHT 150
 
+Preferences prefs;
+
+int currentOffsets[4] = {0, 0, 0, 0}; // Калибровочные офсеты в оперативной памяти
+
 Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
+
+void handleCalibrationLive(uint8_t servo, int8_t offset);
+
+void handleCalibrationSave(uint8_t servo);
+
+void handleCalibrationSaveAll();
 
 // Цвет для открытого состояния (R, G, B)
 uint32_t activeColor = strip.Color(255, 100, 0); // Оранжевый/Теплый
@@ -51,14 +63,24 @@ uint8_t clampAngle(int value)
     return (uint8_t)constrain(value, 0, 180);
 }
 
+// uint8_t getClosedAngle(uint8_t idx)
+// {
+//     return clampAngle(CENTER_ANGLE + SERVO_OFFSETS[idx]);
+// }
+
+// uint8_t getOpenAngle(uint8_t idx)
+// {
+//     return clampAngle(CENTER_ANGLE + SERVO_OFFSETS[idx] + OPEN_DELTA);
+// }
+
 uint8_t getClosedAngle(uint8_t idx)
 {
-    return clampAngle(CENTER_ANGLE + SERVO_OFFSETS[idx]);
+    return clampAngle(CENTER_ANGLE + currentOffsets[idx]);
 }
 
 uint8_t getOpenAngle(uint8_t idx)
 {
-    return clampAngle(CENTER_ANGLE + SERVO_OFFSETS[idx] + OPEN_DELTA);
+    return clampAngle(CENTER_ANGLE + currentOffsets[idx] + OPEN_DELTA);
 }
 
 // Математика Ease-In-Out
@@ -129,6 +151,60 @@ void updateServos()
 }
 
 // --------------------------------------------------
+// Calibration
+// --------------------------------------------------
+
+void handleCalibrationLive(uint8_t servo, int8_t offset)
+{
+    currentOffsets[servo] = offset;
+
+    uint8_t angle = getClosedAngle(servo);
+
+    servos[servo].write(angle);
+
+    currentAngles[servo] = angle;
+
+    states[servo].phase = IDLE;
+}
+
+void handleCalibrationSave(uint8_t servo)
+{
+    if (servo >= 4)
+        return;
+
+    prefs.begin("servo_offsets", false);
+
+    String key = "off_" + String(servo);
+
+    prefs.putInt(key.c_str(), currentOffsets[servo]);
+
+    prefs.end();
+
+    Serial.printf(
+        "Saved Servo %d offset = %d\n",
+        servo,
+        currentOffsets[servo]);
+}
+
+void handleCalibrationSaveAll()
+{
+    prefs.begin("servo_offsets", false);
+
+    for (uint8_t i = 0; i < 4; i++)
+    {
+        String key = "off_" + String(i);
+
+        prefs.putInt(
+            key.c_str(),
+            currentOffsets[i]);
+    }
+
+    prefs.end();
+
+    Serial.println("All offsets saved.");
+}
+
+// --------------------------------------------------
 // Обработка команд
 // --------------------------------------------------
 
@@ -167,6 +243,7 @@ void onDataRecv(const uint8_t *mac_addr, const uint8_t *data, int len)
     indicator_blink(50); // Короткое мигание для визуального контроля приема
 
     Serial.printf("Received packet, size: %d bytes\n", len); // Отладка приема
+
     // Вариант 1: Пришла команда только для этого слейва (адресная)
     if (len == sizeof(ServoCommand))
     {
@@ -191,6 +268,29 @@ void onDataRecv(const uint8_t *mac_addr, const uint8_t *data, int len)
             executeCommand(tempCmd);
         }
     }
+    else if (len == sizeof(CalibrationPacket))
+    {
+        CalibrationPacket pkt;
+        memcpy(&pkt, data, sizeof(pkt));
+
+        if (pkt.servoIdx >= 4)
+            return;
+
+        switch (pkt.cmdType)
+        {
+        case CMD_CALIB_LIVE:
+            handleCalibrationLive(pkt.servoIdx, pkt.offsetVal);
+            break;
+
+        case CMD_CALIB_SAVE:
+            handleCalibrationSave(pkt.servoIdx);
+            break;
+
+        case CMD_CALIB_SAVE_ALL:
+            handleCalibrationSaveAll();
+            break;
+        }
+    }
 }
 
 // --------------------------------------------------
@@ -200,8 +300,19 @@ void onDataRecv(const uint8_t *mac_addr, const uint8_t *data, int len)
 void setup()
 {
     Serial.begin(115200);
+
     // delay(2000); // Ждем стабилизации Serial
     Serial.printf("Slave %d starting...\n", THIS_SLAVE_ID);
+
+    // Загрузка калибровочных офсетов из NVS
+    prefs.begin("servo_offsets", true); // Режим только для чтения
+    for (int i = 0; i < 4; i++)
+    {
+        String key = "off_" + String(i);
+        // Если в NVS данных нет, берем дефолтное значение из SERVO_OFFSETS[i]
+        currentOffsets[i] = prefs.getInt(key.c_str(), SERVO_OFFSETS[i]);
+    }
+    prefs.end();
 
     indicator_init(); // Инициализация встроенного светодиода для индикации
 
@@ -279,6 +390,7 @@ void setup()
 
 void loop()
 {
+
     // Вызываем обновление физики как можно чаще
     updateServos();
 }

@@ -91,17 +91,27 @@ bool MasterNetwork::sendServoMaskCommand(uint8_t slaveId, uint8_t servoMask, uin
     return (result == ESP_OK);
 }
 
-void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t m3, uint16_t hold)
-{
-    FullMatrixCommand cmd;
-    cmd.masks[0] = m0;
-    cmd.masks[1] = m1;
-    cmd.masks[2] = m2;
-    cmd.masks[3] = m3;
-    cmd.holdMs = hold;
+// void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t m3, uint16_t hold)
+// {
+//     FullMatrixCommand cmd;
+//     cmd.masks[0] = m0;
+//     cmd.masks[1] = m1;
+//     cmd.masks[2] = m2;
+//     cmd.masks[3] = m3;
+//     cmd.holdMs = hold;
 
-    uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    esp_now_send(broadcastAddress, (uint8_t *)&cmd, sizeof(cmd));
+//     uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+//     esp_now_send(broadcastAddress, (uint8_t *)&cmd, sizeof(cmd));
+// }
+
+void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1,
+                                    uint8_t m2, uint8_t m3,
+                                    uint16_t hold)
+{
+    sendServoMaskCommand(0, m0, hold);
+    sendServoMaskCommand(1, m1, hold);
+    sendServoMaskCommand(2, m2, hold);
+    sendServoMaskCommand(3, m3, hold);
 }
 
 void MasterNetwork::setCell(uint8_t row, uint8_t col, uint16_t holdMs)
@@ -118,12 +128,12 @@ void MasterNetwork::registerAnimationCallbacks(
     std::function<void()> onWave,
     std::function<void()> onRows,
     std::function<void()> onExplosion,
-    std::function<void()> onSlave2)
+    std::function<void()> onSnake)
 {
     _onWaveStart = onWave;
     _onRowsStart = onRows;
     _onExplosionStart = onExplosion;
-    _onSlave2Start = onSlave2;
+    _onSnakeStart = onSnake;
 }
 
 void MasterNetwork::registerHttpRoutes()
@@ -220,7 +230,7 @@ button:hover {
 <button onclick="runPattern('rows')">Rows</button>
 
 <button onclick="runPattern('explosion')">Explosion</button>
-<button onclick="runPattern('slave2')">Slave2 Test</button>
+<button onclick="runPattern('snake')">🐍 Snake</button>
 
 <br>
 
@@ -301,8 +311,8 @@ async function setSpeed()
         else if(body == "explosion" && _onExplosionStart)
             _onExplosionStart();
 
-        else if(body == "slave2" && _onSlave2Start)
-            _onSlave2Start();
+        else if(body == "snake" && _onSnakeStart)
+            _onSnakeStart();
 
         _server.send(200,"text/plain","OK"); });
 

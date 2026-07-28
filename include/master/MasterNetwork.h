@@ -23,16 +23,17 @@ public:
         std::function<void()> onWave,
         std::function<void()> onRows,
         std::function<void()> onExplosion,
-        std::function<void()> onSlave2);
+        std::function<void()> onSnake);
 
-    std::function<void()> _onExplosionStart = nullptr;
-
+    
 private:
     WebServer _server;
 
     std::function<void()> _onWaveStart = nullptr;
     std::function<void()> _onRowsStart = nullptr;
-    std::function<void()> _onSlave2Start = nullptr;
+    std::function<void()> _onSnakeStart  = nullptr;
+    std::function<void()> _onExplosionStart = nullptr;
+
 
     void setupWiFi();
     void setupEspNow();

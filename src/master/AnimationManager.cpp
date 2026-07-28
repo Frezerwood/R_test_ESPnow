@@ -3,6 +3,10 @@
 // Тайминги из оригинального файла
 static constexpr uint16_t WAVE_STEP_DELAY_MS = 370;
 
+static constexpr uint16_t EXPLOSION_STEP_DELAY_MS = 700;
+
+static constexpr uint16_t SNAKE_STEP_DELAY_MS = 170;
+
 AnimationManager::AnimationManager(MasterNetwork &network) : _net(network) {}
 
 void AnimationManager::update()
@@ -21,26 +25,102 @@ void AnimationManager::update()
     case ANIM_EXPLOSION:
         tickExplosion();
         break;
+        case ANIM_SNAKE:
+    tickSnake();
+    break;
     default:
         break;
     }
 }
 
+//----------Snake-------------
+
+static constexpr std::pair<uint8_t,uint8_t> snakePath[] =
+{
+    {0,0}, {0,1}, {0,2}, {0,3},
+    {1,3}, {1,2}, {1,1}, {1,0},
+    {2,0}, {2,1}, {2,2}, {2,3},
+    {3,3}, {3,2}, {3,1}, {3,0}
+};
+
+static constexpr uint8_t SNAKE_PATH_SIZE = sizeof(snakePath) / sizeof(snakePath[0]);
+
+
+
+    //---------
+
+    void AnimationManager::startSnake()
+{
+    Serial.println("[Anim] Snake start");
+
+    _currentAnim = ANIM_SNAKE;
+
+    _snakeHead = 0;
+
+    _lastStepTime = millis() - SNAKE_STEP_DELAY_MS;
+}
+
+
+
+
+
+//----------Snake-------------
+
 void AnimationManager::startExplosion()
 {
-    Serial.println("[Anim] Explosion");
+    Serial.println("[Anim] Explosion start");
 
-    _net.broadcastMatrix(
-        0b1111,
-        0b1111,
-        0b1111,
-        0b1111,
-        HOLD_MS);
+    _currentAnim = ANIM_EXPLOSION;
+    _explosionStep = 0;
+    _lastExplosionTime = millis() - EXPLOSION_STEP_DELAY_MS;
+
+    // tickExplosion();
 }
 
 void AnimationManager::tickExplosion()
 {
-    _currentAnim = ANIM_NONE;
+    if (millis() - _lastExplosionTime < EXPLOSION_STEP_DELAY_MS)
+        return;
+
+    switch (_explosionStep)
+    {
+    case 0:
+        setCells({
+            {1,1}, {1,2},
+            {2,1}, {2,2}
+        });
+        break;
+
+    case 1:
+        setCells({
+            {0,1}, {0,2},
+
+            {1,0}, {1,1}, {1,2}, {1,3},
+
+            {2,0}, {2,1}, {2,2}, {2,3},
+
+            {3,1}, {3,2}
+        });
+        break;
+
+    case 2:
+        for (uint8_t r = 0; r < GLOBAL_ROWS; r++)
+        {
+            for (uint8_t c = 0; c < GLOBAL_COLS; c++)
+            {
+                _net.setCell(r, c, HOLD_MS);
+            }
+        }
+        break;
+
+    default:
+        Serial.println("[Anim] Explosion finished");
+        _currentAnim = ANIM_NONE;
+        return;
+    }
+
+    _explosionStep++;
+    _lastExplosionTime = millis();
 }
 
 void AnimationManager::startWave()
@@ -62,11 +142,11 @@ void AnimationManager::startRowsTest()
     tickRows();
 }
 
-void AnimationManager::runSlave2AllServos()
-{
-    Serial.println("[Anim] Triggering all servos on Slave 2");
-    _net.sendServoMaskCommand(2, 0b00001111, HOLD_MS);
-}
+// void AnimationManager::runSlave2AllServos()
+// {
+//     Serial.println("[Anim] Triggering all servos on Slave 2");
+//     _net.sendServoMaskCommand(2, 0b00001111, HOLD_MS);
+// }
 
 void AnimationManager::stopAll()
 {
@@ -135,5 +215,36 @@ void AnimationManager::tickRows()
     {
         Serial.println("[Anim] Rows test finished");
         _currentAnim = ANIM_NONE;
+    }
+}
+
+void AnimationManager::tickSnake()
+{
+    if (millis() - _lastStepTime < SNAKE_STEP_DELAY_MS)
+        return;
+
+    auto cell = snakePath[_snakeHead];
+
+    _net.setCell(cell.first, cell.second, HOLD_MS);
+
+    _snakeHead++;
+
+    if (_snakeHead >= SNAKE_PATH_SIZE)
+    {
+        Serial.println("[Anim] Snake finished");
+
+        _currentAnim = ANIM_NONE;
+        return;
+    }
+
+    _lastStepTime = millis();
+}
+
+void AnimationManager::setCells(
+    std::initializer_list<std::pair<uint8_t, uint8_t>> cells)
+{
+    for (const auto &[row, col] : cells)
+    {
+        _net.setCell(row, col, HOLD_MS);
     }
 }

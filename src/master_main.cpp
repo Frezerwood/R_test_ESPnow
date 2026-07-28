@@ -16,7 +16,7 @@ network.registerAnimationCallbacks(
 [](){ anim.startWave(); },
 [](){ anim.startRowsTest(); },
 [](){ anim.startExplosion(); },
-[](){ anim.runSlave2AllServos(); }
+[](){ anim.startSnake(); }
 );
 
     // Запуск сетевой периферии (Wi-Fi AP, ESP-NOW регистрация пиров, HTTP руты)

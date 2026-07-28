@@ -252,22 +252,22 @@ void onDataRecv(const uint8_t *mac_addr, const uint8_t *data, int len)
         executeCommand(cmd);
     }
     // Вариант 2: Пришел общий пакет для всей матрицы (широковещательный)
-    else if (len == sizeof(FullMatrixCommand))
-    {
-        FullMatrixCommand fullCmd;
-        memcpy(&fullCmd, data, sizeof(fullCmd));
+    // else if (len == sizeof(FullMatrixCommand))
+    // {
+    //     FullMatrixCommand fullCmd;
+    //     memcpy(&fullCmd, data, sizeof(fullCmd));
 
-        // Вытаскиваем маску именно для этого ID (0, 1, 2 или 3)
-        uint8_t myMask = fullCmd.masks[THIS_SLAVE_ID];
+    //     // Вытаскиваем маску именно для этого ID (0, 1, 2 или 3)
+    //     uint8_t myMask = fullCmd.masks[THIS_SLAVE_ID];
 
-        if (myMask > 0)
-        {
-            ServoCommand tempCmd;
-            tempCmd.servoMask = myMask;
-            tempCmd.holdMs = fullCmd.holdMs;
-            executeCommand(tempCmd);
-        }
-    }
+    //     if (myMask > 0)
+    //     {
+    //         ServoCommand tempCmd;
+    //         tempCmd.servoMask = myMask;
+    //         tempCmd.holdMs = fullCmd.holdMs;
+    //         executeCommand(tempCmd);
+    //     }
+    // }
     else if (len == sizeof(CalibrationPacket))
     {
         CalibrationPacket pkt;

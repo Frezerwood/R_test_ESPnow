@@ -46,7 +46,12 @@ static constexpr std::pair<uint8_t,uint8_t> snakePath[] =
     {0,0}, {0,1}, {0,2}, {0,3},
     {1,3}, {1,2}, {1,1}, {1,0},
     {2,0}, {2,1}, {2,2}, {2,3},
-    {3,3}, {3,2}, {3,1}, {3,0}
+    {3,3}, {3,2}, {3,1}, {3,0},
+    
+    // To home
+    {2,0},
+    {1,0},
+    {0,0}
 };
 
 static constexpr uint8_t SNAKE_PATH_SIZE = sizeof(snakePath) / sizeof(snakePath[0]);
@@ -156,6 +161,8 @@ void AnimationManager::startCheckmate()
 void AnimationManager::stopAll()
 {
     _currentAnim = ANIM_NONE;
+
+    
     _net.broadcastMatrix(0, 0, 0, 0, 0);
 }
 
@@ -225,6 +232,9 @@ void AnimationManager::tickRows()
 
 void AnimationManager::tickSnake()
 {
+
+    if (_currentAnim != ANIM_SNAKE) return;
+
     if (millis() - _lastStepTime < SNAKE_STEP_DELAY_MS)
         return;
 
@@ -236,10 +246,13 @@ void AnimationManager::tickSnake()
 
     if (_snakeHead >= SNAKE_PATH_SIZE)
     {
-        Serial.println("[Anim] Snake finished");
+        // Serial.println("[Anim] Snake finished");
 
-        _currentAnim = ANIM_NONE;
-        return;
+        // _currentAnim = ANIM_NONE;
+        // return;
+
+        Serial.println("[Anim] Snake restart (loop)");
+        _snakeHead = 0; // Сбрасываем индекс на начало массива
     }
 
     _lastStepTime = millis();

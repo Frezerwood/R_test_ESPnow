@@ -17,7 +17,8 @@ network.registerAnimationCallbacks(
 [](){ anim.startRowsTest(); },
 [](){ anim.startExplosion(); },
 [](){ anim.startSnake(); },
-[](){ anim.startCheckmate(); }
+[](){ anim.startCheckmate(); },
+[](){ anim.stopAll(); }
 );
 
     // Запуск сетевой периферии (Wi-Fi AP, ESP-NOW регистрация пиров, HTTP руты)

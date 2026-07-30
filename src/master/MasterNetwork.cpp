@@ -130,21 +130,21 @@ void MasterNetwork::registerAnimationCallbacks(
     std::function<void()> onRows,
     std::function<void()> onExplosion,
     std::function<void()> onSnake,
-    std::function<void()> onCheckmate)
+    std::function<void()> onCheckmate,
+    std::function<void()> onStop)
 {
     _onWaveStart = onWave;
     _onRowsStart = onRows;
     _onExplosionStart = onExplosion;
     _onSnakeStart = onSnake;
     _onCheckmateStart = onCheckmate;
+    _onStop = onStop;
 }
 
 void MasterNetwork::registerHttpRoutes()
 {
-        _server.on("/", HTTP_GET, [this]()
-    {
-        _server.send(200, "text/html", MAIN_PAGE);
-    });
+    _server.on("/", HTTP_GET, [this]()
+               { _server.send(200, "text/html", MAIN_PAGE); });
 
     _server.on("/api/pattern", HTTP_POST, [this]()
                {
@@ -172,8 +172,13 @@ void MasterNetwork::registerHttpRoutes()
 
     _server.on("/api/stop", HTTP_POST, [this]()
                {
-        broadcastMatrix(0,0,0,0,0);
-        _server.send(200,"text/plain","STOP"); });
+    if (_onStop) _onStop();
+    _server.send(200, "text/plain", "STOP"); });
+
+    _server.on("/stop", HTTP_GET, [this]()
+               {
+if (_onStop) _onStop(); // вызов коллбэка stopAll()
+_server.send(200, "text/plain", "OK"); });
 
     _server.on("/api/speed", HTTP_POST, [this]()
                {

@@ -24,7 +24,8 @@ public:
         std::function<void()> onRows,
         std::function<void()> onExplosion,
         std::function<void()> onSnake,
-        std::function<void()> onCheckmate);
+        std::function<void()> onCheckmate,
+        std::function<void()> onStop);
 
     
 private:
@@ -35,7 +36,7 @@ private:
     std::function<void()> _onSnakeStart  = nullptr;
     std::function<void()> _onExplosionStart = nullptr;
     std::function<void()> _onCheckmateStart = nullptr;
-
+    std::function<void()> _onStop = nullptr;
 
     void setupWiFi();
     void setupEspNow();

@@ -8,7 +8,7 @@ static constexpr uint16_t EXPLOSION_STEP_DELAY_MS = 700;
 static constexpr uint16_t SNAKE_STEP_DELAY_MS = 170;
 
 static constexpr uint16_t CHECKMATE_STEP_DELAY_MS = 600;
-static constexpr uint8_t CHECKMATE_MAX_CYCLES = 10;
+// static constexpr uint8_t CHECKMATE_MAX_CYCLES = 10;
 
 AnimationManager::AnimationManager(MasterNetwork &network) : _net(network) {}
 
@@ -28,10 +28,10 @@ void AnimationManager::update()
     case ANIM_EXPLOSION:
         tickExplosion();
         break;
-        case ANIM_SNAKE:
-    tickSnake();
-    break;
-        case ANIM_CHECKMATE:
+    case ANIM_SNAKE:
+        tickSnake();
+        break;
+    case ANIM_CHECKMATE:
         tickCheckmate();
         break;
     default:
@@ -41,22 +41,18 @@ void AnimationManager::update()
 
 //----------Snake-------------
 
-static constexpr std::pair<uint8_t,uint8_t> snakePath[] =
-{
-    {0,0}, {0,1}, {0,2}, {0,3},
-    {1,3}, {1,2}, {1,1}, {1,0},
-    {2,0}, {2,1}, {2,2}, {2,3},
-    {3,3}, {3,2}, {3,1}, {3,0},
-    
-    // To home
-    {2,0},
-    {1,0},
-    {0,0}
-};
+static constexpr std::pair<uint8_t, uint8_t> snakePath[] =
+    {
+        {0, 0}, {0, 1}, {0, 2}, {0, 3}, {1, 3}, {1, 2}, {1, 1}, {1, 0}, {2, 0}, {2, 1}, {2, 2}, {2, 3}, {3, 3}, {3, 2}, {3, 1}, {3, 0},
+
+        // To home
+        {2, 0},
+        {1, 0},
+        {0, 0}};
 
 static constexpr uint8_t SNAKE_PATH_SIZE = sizeof(snakePath) / sizeof(snakePath[0]);
 
-    void AnimationManager::startSnake()
+void AnimationManager::startSnake()
 {
     Serial.println("[Anim] Snake start");
 
@@ -82,47 +78,49 @@ void AnimationManager::startExplosion()
 
 void AnimationManager::tickExplosion()
 {
+
+    if (_currentAnim != ANIM_EXPLOSION)
+        return;
+
     if (millis() - _lastExplosionTime < EXPLOSION_STEP_DELAY_MS)
         return;
 
     switch (_explosionStep)
     {
     case 0:
-        setCells({
-            {1,1}, {1,2},
-            {2,1}, {2,2}
-        });
+        setCells({{1, 1}, {1, 2}, {2, 1}, {2, 2}});
         break;
 
     case 1:
+        // Кольцо вокруг центра (8 ячеек, БЕЗ центра)
         setCells({
-            {0,1}, {0,2},
-
-            {1,0}, {1,1}, {1,2}, {1,3},
-
-            {2,0}, {2,1}, {2,2}, {2,3},
-
-            {3,1}, {3,2}
+            {0, 1}, {0, 2},
+            {1, 0},             {1, 3},
+                                {2, 3},
+            {2, 0},
+            {3, 1}, {3, 2}
         });
         break;
 
-    case 2:
-        for (uint8_t r = 0; r < GLOBAL_ROWS; r++)
-        {
-            for (uint8_t c = 0; c < GLOBAL_COLS; c++)
-            {
-                _net.setCell(r, c, HOLD_MS);
-            }
-        }
+   case 2:
+        // Внешние углы (4 ячейки, БЕЗ центра и кольца)
+        setCells({
+            {0, 0}, {0, 3},
+            {3, 0}, {3, 3}
+        });
         break;
 
-    default:
-        Serial.println("[Anim] Explosion finished");
-        _currentAnim = ANIM_NONE;
-        return;
+    // default:
+    //     Serial.println("[Anim] Explosion finished");
+    //     _currentAnim = ANIM_NONE;
+    //     return;
     }
 
     _explosionStep++;
+    if (_explosionStep >=3)
+    {
+       _explosionStep = 0; // Сбрасываем шаг для повторного запуска взрыва
+    }
     _lastExplosionTime = millis();
 }
 
@@ -131,8 +129,18 @@ void AnimationManager::startWave()
     Serial.println("[Anim] Run WAVE start");
     _currentAnim = ANIM_WAVE;
     _currentStep = 0;
-    _lastStepTime = millis();
-    tickWave(); // Запускаем первый шаг немедленно
+    
+    // ХИТРОСТЬ: Устанавливаем время в прошлое на величину задержки.
+    // Благодаря этому при первом же вызове tickWave() условие 
+    // (millis() - _lastStepTime < WAVE_STEP_DELAY_MS) будет ложным, 
+    // и первый шаг выполнится мгновенно. А все последующие шаги 
+    // будут ждать положенные WAVE_STEP_DELAY_MS.
+    _lastStepTime = millis() - WAVE_STEP_DELAY_MS; 
+    
+    // Вызов tickWave() отсюда можно убрать, он и так сработает 
+    // в следующем цикле loop() -> update(), но если хочешь 
+    // мгновенной реакции прямо сейчас - оставь:
+    tickWave(); 
 }
 
 void AnimationManager::startRowsTest()
@@ -157,19 +165,21 @@ void AnimationManager::startCheckmate()
     _lastCheckmateTime = millis() - CHECKMATE_STEP_DELAY_MS;
 }
 
-
 void AnimationManager::stopAll()
 {
     _currentAnim = ANIM_NONE;
 
-    
     _net.broadcastMatrix(0, 0, 0, 0, 0);
 }
 
 void AnimationManager::tickWave()
 {
-    // Проверка интервала времени для неблокирующего шага волны
-    if (_currentStep > 0 && (millis() - _lastStepTime < WAVE_STEP_DELAY_MS))
+    if (_currentAnim != ANIM_WAVE)
+        return;
+
+    // 1. ЕДИНАЯ проверка задержки. Убрали "_currentStep > 0".
+    // Теперь ритм между любыми двумя шагами всегда строго WAVE_STEP_DELAY_MS.
+    if (millis() - _lastStepTime < WAVE_STEP_DELAY_MS)
     {
         return;
     }
@@ -187,53 +197,57 @@ void AnimationManager::tickWave()
                 }
             }
         }
-        _lastStepTime = millis();
         _currentStep++;
     }
     else
     {
-        Serial.println("[Anim] Wave finished");
-        _currentAnim = ANIM_NONE;
+        //Serial.println("[Anim] Wave finished");
+        //_currentAnim = ANIM_NONE;
+        //return; // Выходим, чтобы не обновлять таймер после завершения
+        _currentStep = 0; // Сбрасываем шаг для повторного запуска волны
     }
+
+    // 2. ГЛАВНЫЙ СЕКРЕТ: Обновляем таймер В САМОМ КОНЦЕ.
+    // Это гарантирует идеальную паузу между каждой диагональю.
+    _lastStepTime = millis();
 }
 
 void AnimationManager::tickRows()
 {
+
+    if (_currentAnim != ANIM_ROWS)
+        return;
+
     // Проверка интервала времени между рядами
-    if (_currentStep > 0 && (millis() - _lastStepTime < STEP_DELAY_MS))
+    if (millis() - _lastStepTime < STEP_DELAY_MS)
     {
         return;
     }
 
-    if (_repeatCount < 3)
+    if (_currentStep < 4)
     {
-        if (_currentStep < 4)
+        // Активируем всю строку целиком на текущем шаге
+        for (uint8_t c = 0; c < 4; c++)
         {
-            // Активируем всю строку целиком на текущем шаге
-            for (uint8_t c = 0; c < 4; c++)
-            {
-                _net.setCell(_currentStep, c, HOLD_MS);
-            }
-            _lastStepTime = millis();
-            _currentStep++;
+            _net.setCell(_currentStep, c, HOLD_MS);
         }
-        else
-        {
-            _currentStep = 0;
-            _repeatCount++;
-        }
+        // _lastStepTime = millis();
+        _currentStep++;
     }
     else
     {
-        Serial.println("[Anim] Rows test finished");
-        _currentAnim = ANIM_NONE;
+        _currentStep = 0;
+        _repeatCount++;
     }
+
+    _lastStepTime = millis();
 }
 
 void AnimationManager::tickSnake()
 {
 
-    if (_currentAnim != ANIM_SNAKE) return;
+    if (_currentAnim != ANIM_SNAKE)
+        return;
 
     if (millis() - _lastStepTime < SNAKE_STEP_DELAY_MS)
         return;
@@ -246,11 +260,6 @@ void AnimationManager::tickSnake()
 
     if (_snakeHead >= SNAKE_PATH_SIZE)
     {
-        // Serial.println("[Anim] Snake finished");
-
-        // _currentAnim = ANIM_NONE;
-        // return;
-
         Serial.println("[Anim] Snake restart (loop)");
         _snakeHead = 0; // Сбрасываем индекс на начало массива
     }
@@ -260,6 +269,10 @@ void AnimationManager::tickSnake()
 
 void AnimationManager::tickCheckmate()
 {
+
+    if (_currentAnim != ANIM_CHECKMATE)
+        return;
+
     if (millis() - _lastCheckmateTime < CHECKMATE_STEP_DELAY_MS)
         return;
 
@@ -267,42 +280,18 @@ void AnimationManager::tickCheckmate()
     {
     case 0:
 
-        setCells({
-            {0,0}, {0,2},
-            {1,1}, {1,3},
-            {2,0}, {2,2},
-            {3,1}, {3,3}
-        });
+        setCells({{0, 0}, {0, 2}, {1, 1}, {1, 3}, {2, 0}, {2, 2}, {3, 1}, {3, 3}});
 
         break;
 
     case 1:
 
-        setCells({
-            {0,1}, {0,3},
-            {1,0}, {1,2},
-            {2,1}, {2,3},
-            {3,0}, {3,2}
-        });
+        setCells({{0, 1}, {0, 3}, {1, 0}, {1, 2}, {2, 1}, {2, 3}, {3, 0}, {3, 2}});
 
         break;
     }
 
     _checkmateStep ^= 1;
-
-    // Закончили полный цикл A -> B
-    if (_checkmateStep == 0)
-    {
-        _checkmateCycle++;
-
-        if (_checkmateCycle >= CHECKMATE_MAX_CYCLES)
-        {
-            Serial.println("[Anim] Checkmate finished");
-
-            _currentAnim = ANIM_NONE;
-            return;
-        }
-    }
 
     _lastCheckmateTime = millis();
 }

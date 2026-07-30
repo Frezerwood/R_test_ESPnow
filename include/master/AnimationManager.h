@@ -9,7 +9,8 @@ enum AnimationType
     ANIM_WAVE,
     ANIM_ROWS,
     ANIM_EXPLOSION,
-    ANIM_SNAKE
+    ANIM_SNAKE,
+    ANIM_CHECKMATE
 };
 
 class AnimationManager
@@ -21,11 +22,11 @@ public:
 
     void startWave();
     void startRowsTest();
-    //void runSlave2AllServos();
+    void startCheckmate();
     void startSnake();
     void stopAll();
     void startExplosion();
-    //void tickSnake();
+    
 
 private:
     MasterNetwork &_net;
@@ -45,5 +46,11 @@ private:
     void tickExplosion();
     void tickSnake();
 
-     void setCells(std::initializer_list<std::pair<uint8_t, uint8_t>> cells);
+    void tickCheckmate();
+
+    uint8_t _checkmateStep = 0;
+    uint32_t _lastCheckmateTime = 0;
+    uint8_t _checkmateCycle = 0;    
+
+    void setCells(std::initializer_list<std::pair<uint8_t, uint8_t>> cells);
 };

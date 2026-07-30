@@ -7,6 +7,9 @@ static constexpr uint16_t EXPLOSION_STEP_DELAY_MS = 700;
 
 static constexpr uint16_t SNAKE_STEP_DELAY_MS = 170;
 
+static constexpr uint16_t CHECKMATE_STEP_DELAY_MS = 600;
+static constexpr uint8_t CHECKMATE_MAX_CYCLES = 10;
+
 AnimationManager::AnimationManager(MasterNetwork &network) : _net(network) {}
 
 void AnimationManager::update()
@@ -28,6 +31,9 @@ void AnimationManager::update()
         case ANIM_SNAKE:
     tickSnake();
     break;
+        case ANIM_CHECKMATE:
+        tickCheckmate();
+        break;
     default:
         break;
     }
@@ -45,10 +51,6 @@ static constexpr std::pair<uint8_t,uint8_t> snakePath[] =
 
 static constexpr uint8_t SNAKE_PATH_SIZE = sizeof(snakePath) / sizeof(snakePath[0]);
 
-
-
-    //---------
-
     void AnimationManager::startSnake()
 {
     Serial.println("[Anim] Snake start");
@@ -59,10 +61,6 @@ static constexpr uint8_t SNAKE_PATH_SIZE = sizeof(snakePath) / sizeof(snakePath[
 
     _lastStepTime = millis() - SNAKE_STEP_DELAY_MS;
 }
-
-
-
-
 
 //----------Snake-------------
 
@@ -142,11 +140,18 @@ void AnimationManager::startRowsTest()
     tickRows();
 }
 
-// void AnimationManager::runSlave2AllServos()
-// {
-//     Serial.println("[Anim] Triggering all servos on Slave 2");
-//     _net.sendServoMaskCommand(2, 0b00001111, HOLD_MS);
-// }
+void AnimationManager::startCheckmate()
+{
+    Serial.println("[Anim] Checkmate start");
+
+    _currentAnim = ANIM_CHECKMATE;
+
+    _checkmateStep = 0;
+    _checkmateCycle = 0;
+
+    _lastCheckmateTime = millis() - CHECKMATE_STEP_DELAY_MS;
+}
+
 
 void AnimationManager::stopAll()
 {
@@ -238,6 +243,55 @@ void AnimationManager::tickSnake()
     }
 
     _lastStepTime = millis();
+}
+
+void AnimationManager::tickCheckmate()
+{
+    if (millis() - _lastCheckmateTime < CHECKMATE_STEP_DELAY_MS)
+        return;
+
+    switch (_checkmateStep)
+    {
+    case 0:
+
+        setCells({
+            {0,0}, {0,2},
+            {1,1}, {1,3},
+            {2,0}, {2,2},
+            {3,1}, {3,3}
+        });
+
+        break;
+
+    case 1:
+
+        setCells({
+            {0,1}, {0,3},
+            {1,0}, {1,2},
+            {2,1}, {2,3},
+            {3,0}, {3,2}
+        });
+
+        break;
+    }
+
+    _checkmateStep ^= 1;
+
+    // Закончили полный цикл A -> B
+    if (_checkmateStep == 0)
+    {
+        _checkmateCycle++;
+
+        if (_checkmateCycle >= CHECKMATE_MAX_CYCLES)
+        {
+            Serial.println("[Anim] Checkmate finished");
+
+            _currentAnim = ANIM_NONE;
+            return;
+        }
+    }
+
+    _lastCheckmateTime = millis();
 }
 
 void AnimationManager::setCells(

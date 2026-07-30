@@ -381,13 +381,16 @@ void indicator_blink(uint16_t duration_ms = 50);
 
 #pragma once
 #include "master/MasterNetwork.h"
+#include <initializer_list>
+#include <utility>
 
 enum AnimationType
 {
     ANIM_NONE,
     ANIM_WAVE,
     ANIM_ROWS,
-    ANIM_EXPLOSION
+    ANIM_EXPLOSION,
+    ANIM_SNAKE
 };
 
 class AnimationManager
@@ -399,21 +402,31 @@ public:
 
     void startWave();
     void startRowsTest();
-    void runSlave2AllServos();
+    //void runSlave2AllServos();
+    void startSnake();
     void stopAll();
     void startExplosion();
-    void tickExplosion();
+    //void tickSnake();
 
 private:
     MasterNetwork &_net;
     AnimationType _currentAnim = ANIM_NONE;
 
+    uint8_t _snakeHead = 0;
+
     unsigned long _lastStepTime = 0;
     int _currentStep = 0;
     int _repeatCount = 0;
 
+    uint8_t _explosionStep = 0;
+    uint32_t _lastExplosionTime = 0;
+
     void tickWave();
     void tickRows();
+    void tickExplosion();
+    void tickSnake();
+
+     void setCells(std::initializer_list<std::pair<uint8_t, uint8_t>> cells);
 };
 
 // ==========================================
@@ -445,16 +458,17 @@ public:
         std::function<void()> onWave,
         std::function<void()> onRows,
         std::function<void()> onExplosion,
-        std::function<void()> onSlave2);
+        std::function<void()> onSnake);
 
-    std::function<void()> _onExplosionStart = nullptr;
-
+    
 private:
     WebServer _server;
 
     std::function<void()> _onWaveStart = nullptr;
     std::function<void()> _onRowsStart = nullptr;
-    std::function<void()> _onSlave2Start = nullptr;
+    std::function<void()> _onSnakeStart  = nullptr;
+    std::function<void()> _onExplosionStart = nullptr;
+
 
     void setupWiFi();
     void setupEspNow();
@@ -511,11 +525,11 @@ struct ServoCommand {
     uint16_t holdMs;
 };
 
-// Для широковещательных команд (всем сразу)
-struct FullMatrixCommand {
-    uint8_t masks[4]; // Маски для слейвов 0, 1, 2, 3
-    uint16_t holdMs;
-};
+// // Для широковещательных команд (всем сразу)
+// struct FullMatrixCommand {
+//     uint8_t masks[4]; // Маски для слейвов 0, 1, 2, 3
+//     uint16_t holdMs;
+// };
 
 enum CalibCmdType : uint8_t
 {
@@ -523,6 +537,7 @@ enum CalibCmdType : uint8_t
     CMD_CALIB_SAVE     = 1,
     CMD_CALIB_SAVE_ALL = 2
 };
+
 
 // ==========================================
 // FILE: platformio.ini
@@ -658,6 +673,10 @@ void indicator_blink(uint16_t duration_ms) {
 // Тайминги из оригинального файла
 static constexpr uint16_t WAVE_STEP_DELAY_MS = 370;
 
+static constexpr uint16_t EXPLOSION_STEP_DELAY_MS = 700;
+
+static constexpr uint16_t SNAKE_STEP_DELAY_MS = 170;
+
 AnimationManager::AnimationManager(MasterNetwork &network) : _net(network) {}
 
 void AnimationManager::update()
@@ -676,26 +695,94 @@ void AnimationManager::update()
     case ANIM_EXPLOSION:
         tickExplosion();
         break;
+        case ANIM_SNAKE:
+    tickSnake();
+    break;
     default:
         break;
     }
 }
 
+//----------Snake-------------
+
+static constexpr std::pair<uint8_t,uint8_t> snakePath[] =
+{
+    {0,0}, {0,1}, {0,2}, {0,3},
+    {1,3}, {1,2}, {1,1}, {1,0},
+    {2,0}, {2,1}, {2,2}, {2,3},
+    {3,3}, {3,2}, {3,1}, {3,0}
+};
+
+static constexpr uint8_t SNAKE_PATH_SIZE = sizeof(snakePath) / sizeof(snakePath[0]);
+
+    void AnimationManager::startSnake()
+{
+    Serial.println("[Anim] Snake start");
+
+    _currentAnim = ANIM_SNAKE;
+
+    _snakeHead = 0;
+
+    _lastStepTime = millis() - SNAKE_STEP_DELAY_MS;
+}
+
+//----------Snake-------------
+
 void AnimationManager::startExplosion()
 {
-    Serial.println("[Anim] Explosion");
+    Serial.println("[Anim] Explosion start");
 
-    _net.broadcastMatrix(
-        0b1111,
-        0b1111,
-        0b1111,
-        0b1111,
-        HOLD_MS);
+    _currentAnim = ANIM_EXPLOSION;
+    _explosionStep = 0;
+    _lastExplosionTime = millis() - EXPLOSION_STEP_DELAY_MS;
+
+    // tickExplosion();
 }
 
 void AnimationManager::tickExplosion()
 {
-    _currentAnim = ANIM_NONE;
+    if (millis() - _lastExplosionTime < EXPLOSION_STEP_DELAY_MS)
+        return;
+
+    switch (_explosionStep)
+    {
+    case 0:
+        setCells({
+            {1,1}, {1,2},
+            {2,1}, {2,2}
+        });
+        break;
+
+    case 1:
+        setCells({
+            {0,1}, {0,2},
+
+            {1,0}, {1,1}, {1,2}, {1,3},
+
+            {2,0}, {2,1}, {2,2}, {2,3},
+
+            {3,1}, {3,2}
+        });
+        break;
+
+    case 2:
+        for (uint8_t r = 0; r < GLOBAL_ROWS; r++)
+        {
+            for (uint8_t c = 0; c < GLOBAL_COLS; c++)
+            {
+                _net.setCell(r, c, HOLD_MS);
+            }
+        }
+        break;
+
+    default:
+        Serial.println("[Anim] Explosion finished");
+        _currentAnim = ANIM_NONE;
+        return;
+    }
+
+    _explosionStep++;
+    _lastExplosionTime = millis();
 }
 
 void AnimationManager::startWave()
@@ -717,11 +804,11 @@ void AnimationManager::startRowsTest()
     tickRows();
 }
 
-void AnimationManager::runSlave2AllServos()
-{
-    Serial.println("[Anim] Triggering all servos on Slave 2");
-    _net.sendServoMaskCommand(2, 0b00001111, HOLD_MS);
-}
+// void AnimationManager::runSlave2AllServos()
+// {
+//     Serial.println("[Anim] Triggering all servos on Slave 2");
+//     _net.sendServoMaskCommand(2, 0b00001111, HOLD_MS);
+// }
 
 void AnimationManager::stopAll()
 {
@@ -790,6 +877,37 @@ void AnimationManager::tickRows()
     {
         Serial.println("[Anim] Rows test finished");
         _currentAnim = ANIM_NONE;
+    }
+}
+
+void AnimationManager::tickSnake()
+{
+    if (millis() - _lastStepTime < SNAKE_STEP_DELAY_MS)
+        return;
+
+    auto cell = snakePath[_snakeHead];
+
+    _net.setCell(cell.first, cell.second, HOLD_MS);
+
+    _snakeHead++;
+
+    if (_snakeHead >= SNAKE_PATH_SIZE)
+    {
+        Serial.println("[Anim] Snake finished");
+
+        _currentAnim = ANIM_NONE;
+        return;
+    }
+
+    _lastStepTime = millis();
+}
+
+void AnimationManager::setCells(
+    std::initializer_list<std::pair<uint8_t, uint8_t>> cells)
+{
+    for (const auto &[row, col] : cells)
+    {
+        _net.setCell(row, col, HOLD_MS);
     }
 }
 
@@ -890,17 +1008,27 @@ bool MasterNetwork::sendServoMaskCommand(uint8_t slaveId, uint8_t servoMask, uin
     return (result == ESP_OK);
 }
 
-void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t m3, uint16_t hold)
-{
-    FullMatrixCommand cmd;
-    cmd.masks[0] = m0;
-    cmd.masks[1] = m1;
-    cmd.masks[2] = m2;
-    cmd.masks[3] = m3;
-    cmd.holdMs = hold;
+// void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t m3, uint16_t hold)
+// {
+//     FullMatrixCommand cmd;
+//     cmd.masks[0] = m0;
+//     cmd.masks[1] = m1;
+//     cmd.masks[2] = m2;
+//     cmd.masks[3] = m3;
+//     cmd.holdMs = hold;
 
-    uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    esp_now_send(broadcastAddress, (uint8_t *)&cmd, sizeof(cmd));
+//     uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+//     esp_now_send(broadcastAddress, (uint8_t *)&cmd, sizeof(cmd));
+// }
+
+void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1,
+                                    uint8_t m2, uint8_t m3,
+                                    uint16_t hold)
+{
+    sendServoMaskCommand(0, m0, hold);
+    sendServoMaskCommand(1, m1, hold);
+    sendServoMaskCommand(2, m2, hold);
+    sendServoMaskCommand(3, m3, hold);
 }
 
 void MasterNetwork::setCell(uint8_t row, uint8_t col, uint16_t holdMs)
@@ -917,12 +1045,12 @@ void MasterNetwork::registerAnimationCallbacks(
     std::function<void()> onWave,
     std::function<void()> onRows,
     std::function<void()> onExplosion,
-    std::function<void()> onSlave2)
+    std::function<void()> onSnake)
 {
     _onWaveStart = onWave;
     _onRowsStart = onRows;
     _onExplosionStart = onExplosion;
-    _onSlave2Start = onSlave2;
+    _onSnakeStart = onSnake;
 }
 
 void MasterNetwork::registerHttpRoutes()
@@ -1019,7 +1147,7 @@ button:hover {
 <button onclick="runPattern('rows')">Rows</button>
 
 <button onclick="runPattern('explosion')">Explosion</button>
-<button onclick="runPattern('slave2')">Slave2 Test</button>
+<button onclick="runPattern('snake')">🐍 Snake</button>
 
 <br>
 
@@ -1100,8 +1228,8 @@ async function setSpeed()
         else if(body == "explosion" && _onExplosionStart)
             _onExplosionStart();
 
-        else if(body == "slave2" && _onSlave2Start)
-            _onSlave2Start();
+        else if(body == "snake" && _onSnakeStart)
+            _onSnakeStart();
 
         _server.send(200,"text/plain","OK"); });
 
@@ -1213,7 +1341,7 @@ network.registerAnimationCallbacks(
 [](){ anim.startWave(); },
 [](){ anim.startRowsTest(); },
 [](){ anim.startExplosion(); },
-[](){ anim.runSlave2AllServos(); }
+[](){ anim.startSnake(); }
 );
 
     // Запуск сетевой периферии (Wi-Fi AP, ESP-NOW регистрация пиров, HTTP руты)
@@ -1485,22 +1613,22 @@ void onDataRecv(const uint8_t *mac_addr, const uint8_t *data, int len)
         executeCommand(cmd);
     }
     // Вариант 2: Пришел общий пакет для всей матрицы (широковещательный)
-    else if (len == sizeof(FullMatrixCommand))
-    {
-        FullMatrixCommand fullCmd;
-        memcpy(&fullCmd, data, sizeof(fullCmd));
+    // else if (len == sizeof(FullMatrixCommand))
+    // {
+    //     FullMatrixCommand fullCmd;
+    //     memcpy(&fullCmd, data, sizeof(fullCmd));
 
-        // Вытаскиваем маску именно для этого ID (0, 1, 2 или 3)
-        uint8_t myMask = fullCmd.masks[THIS_SLAVE_ID];
+    //     // Вытаскиваем маску именно для этого ID (0, 1, 2 или 3)
+    //     uint8_t myMask = fullCmd.masks[THIS_SLAVE_ID];
 
-        if (myMask > 0)
-        {
-            ServoCommand tempCmd;
-            tempCmd.servoMask = myMask;
-            tempCmd.holdMs = fullCmd.holdMs;
-            executeCommand(tempCmd);
-        }
-    }
+    //     if (myMask > 0)
+    //     {
+    //         ServoCommand tempCmd;
+    //         tempCmd.servoMask = myMask;
+    //         tempCmd.holdMs = fullCmd.holdMs;
+    //         executeCommand(tempCmd);
+    //     }
+    // }
     else if (len == sizeof(CalibrationPacket))
     {
         CalibrationPacket pkt;

@@ -23,7 +23,8 @@ public:
         std::function<void()> onWave,
         std::function<void()> onRows,
         std::function<void()> onExplosion,
-        std::function<void()> onSnake);
+        std::function<void()> onSnake,
+        std::function<void()> onCheckmate);
 
     
 private:
@@ -33,6 +34,7 @@ private:
     std::function<void()> _onRowsStart = nullptr;
     std::function<void()> _onSnakeStart  = nullptr;
     std::function<void()> _onExplosionStart = nullptr;
+    std::function<void()> _onCheckmateStart = nullptr;
 
 
     void setupWiFi();

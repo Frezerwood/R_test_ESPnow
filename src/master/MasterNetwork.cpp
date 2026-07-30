@@ -128,12 +128,14 @@ void MasterNetwork::registerAnimationCallbacks(
     std::function<void()> onWave,
     std::function<void()> onRows,
     std::function<void()> onExplosion,
-    std::function<void()> onSnake)
+    std::function<void()> onSnake,
+    std::function<void()> onCheckmate)
 {
     _onWaveStart = onWave;
     _onRowsStart = onRows;
     _onExplosionStart = onExplosion;
     _onSnakeStart = onSnake;
+    _onCheckmateStart = onCheckmate;
 }
 
 void MasterNetwork::registerHttpRoutes()
@@ -232,6 +234,8 @@ button:hover {
 <button onclick="runPattern('explosion')">Explosion</button>
 <button onclick="runPattern('snake')">🐍 Snake</button>
 
+<button onclick="runPattern('checkmate')">♟ Checkmate</button>
+
 <br>
 
 <button class="stop" onclick="stopAll()">STOP</button>
@@ -302,6 +306,9 @@ async function setSpeed()
                {
         String body = _server.arg("plain");
 
+        //   Serial.print("[WEB] Pattern received: ");
+        //   Serial.println(body);
+
         if(body == "wave" && _onWaveStart)
             _onWaveStart();
 
@@ -313,6 +320,9 @@ async function setSpeed()
 
         else if(body == "snake" && _onSnakeStart)
             _onSnakeStart();
+
+        else if(body == "checkmate" && _onCheckmateStart)
+            _onCheckmateStart();
 
         _server.send(200,"text/plain","OK"); });
 

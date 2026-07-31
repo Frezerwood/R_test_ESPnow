@@ -5,21 +5,32 @@
 #include <esp_idf_version.h>
 #include "config.h"
 #include "protocol.h"
-#include <Adafruit_NeoPixel.h>
+// #include <Adafruit_NeoPixel.h>
 #include "indicator.h"
 #include "esp_wifi.h"
 #include <Preferences.h>
 #include "web/Calibration_Page.h"
+#include "FastLED.h"
 
 #define LED_PIN 10
-#define NUM_LEDS 4
+#define NUM_LEDS 16
 #define LED_BRIGHT 150
+
+#define LED_TYPE WS2811
+#define COLOR_ORDER RGB
+
+#define LEDS_PER_SERVO 4
+
+CRGB leds[NUM_LEDS];
+
+const CRGB activeColor = CRGB(255, 100, 0);
+const CRGB offColor = CRGB::Black;
 
 Preferences prefs;
 
 int currentOffsets[4] = {0, 0, 0, 0}; // Калибровочные офсеты в оперативной памяти
 
-Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
+//Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
 
 void handleCalibrationLive(uint8_t servo, int8_t offset);
 
@@ -27,9 +38,9 @@ void handleCalibrationSave(uint8_t servo);
 
 void handleCalibrationSaveAll();
 
-// Цвет для открытого состояния (R, G, B)
-uint32_t activeColor = strip.Color(255, 100, 0); // Оранжевый/Теплый
-uint32_t offColor = strip.Color(0, 0, 0);        // Выключено
+// // Цвет для открытого состояния (R, G, B)
+// uint32_t activeColor = strip.Color(255, 100, 0); // Оранжевый/Теплый
+// uint32_t offColor = strip.Color(0, 0, 0);        // Выключено
 
 // Состояния каждой сервомашинки
 enum ServoPhase
@@ -63,16 +74,20 @@ uint8_t clampAngle(int value)
     return (uint8_t)constrain(value, 0, 180);
 }
 
-// uint8_t getClosedAngle(uint8_t idx)
-// {
-//     return clampAngle(CENTER_ANGLE + SERVO_OFFSETS[idx]);
-// }
+void setServoLedGroup(uint8_t servo, const CRGB& color)
+{
+    uint8_t first = servo * LEDS_PER_SERVO;
 
-// uint8_t getOpenAngle(uint8_t idx)
-// {
-//     return clampAngle(CENTER_ANGLE + SERVO_OFFSETS[idx] + OPEN_DELTA);
-// }
+    for (uint8_t i = 0; i < LEDS_PER_SERVO; i++)
+    {
+        leds[first + i] = color;
+    }
+}
 
+void showLeds()
+{
+    FastLED.show();
+}
 uint8_t getClosedAngle(uint8_t idx)
 {
     return clampAngle(CENTER_ANGLE + currentOffsets[idx]);
@@ -119,7 +134,7 @@ void updateServos()
                 {
                     states[i].phase = IDLE;
                     // ГАСИМ ДИОД, когда закрытие завершено
-                    strip.setPixelColor(i, strip.Color(0, 0, 0));
+                    setServoLedGroup(i, offColor);
                     needShow = true;
                 }
             }
@@ -146,7 +161,7 @@ void updateServos()
 
     if (needShow)
     {
-        strip.show(); // Обновляем ленту только если какой-то диод реально выключился
+        showLeds(); // Обновляем ленту только если какой-то диод реально выключился
     }
 }
 
@@ -222,10 +237,10 @@ void executeCommand(const ServoCommand &cmd)
             states[i].phase = MOVING_OPEN;
 
             // ЗАЖИГАЕМ СРАЗУ
-            strip.setPixelColor(i, strip.Color(255, 100, 0));
+            setServoLedGroup(i, activeColor);
         }
     }
-    strip.show(); // Один раз обновили ленту после обработки всей маски
+    showLeds(); // Один раз обновили ленту после обработки всей маски
 }
 
 // --------------------------------------------------
@@ -316,10 +331,13 @@ void setup()
 
     indicator_init(); // Инициализация встроенного светодиода для индикации
 
-    // --- 1. Инициализация ленты (ДОБАВИТЬ ЭТО) ---
-    strip.begin();
-    strip.setBrightness(LED_BRIGHT);
-    strip.show(); // Все диоды выключены при старте
+    FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, NUM_LEDS)
+        .setCorrection(TypicalLEDStrip);
+
+    FastLED.setBrightness(LED_BRIGHT);
+
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
+    FastLED.show();
 
     // Инициализация серво
     ESP32PWM::allocateTimer(0);

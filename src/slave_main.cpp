@@ -133,9 +133,9 @@ void updateServos()
                 else
                 {
                     states[i].phase = IDLE;
-                    // ГАСИМ ДИОД, когда закрытие завершено
-                    setServoLedGroup(i, offColor);
-                    needShow = true;
+                    // // ГАСИМ ДИОД, когда закрытие завершено
+                    // setServoLedGroup(i, offColor);
+                    // needShow = true;
                 }
             }
 
@@ -155,6 +155,8 @@ void updateServos()
                 states[i].startTime = now;
                 states[i].duration = 500;
                 // Можно погасить диод уже тут, если хочешь, чтобы он гас в начале закрытия
+                setServoLedGroup(i, offColor);
+                needShow = true;
             }
         }
     }

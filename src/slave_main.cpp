@@ -30,7 +30,7 @@ Preferences prefs;
 
 int currentOffsets[4] = {0, 0, 0, 0}; // Калибровочные офсеты в оперативной памяти
 
-//Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
+// Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
 
 void handleCalibrationLive(uint8_t servo, int8_t offset);
 
@@ -74,9 +74,22 @@ uint8_t clampAngle(int value)
     return (uint8_t)constrain(value, 0, 180);
 }
 
-void setServoLedGroup(uint8_t servo, const CRGB& color)
+void setServoLedGroup(uint8_t servo, const CRGB &color)
 {
     uint8_t first = servo * LEDS_PER_SERVO;
+
+    for (uint8_t i = 0; i < LEDS_PER_SERVO; i++)
+    {
+        leds[first + i] = color;
+    }
+}
+
+void setServoLedGroup(uint8_t servo, uint8_t brightness)
+{
+    uint8_t first = servo * LEDS_PER_SERVO;
+
+    CRGB color = activeColor;
+    color.nscale8_video(brightness);
 
     for (uint8_t i = 0; i < LEDS_PER_SERVO; i++)
     {
@@ -139,14 +152,50 @@ void updateServos()
                 }
             }
 
+            // float ease = fEaseInOut(progress);
+            // float angleF = (float)states[i].startAngle + (float)(states[i].targetAngle - states[i].startAngle) * ease;
+            // currentAngles[i] = (uint8_t)round(angleF);
+            // servos[i].write(currentAngles[i]);
+
+            // uint8_t brightness = map(
+            //     currentAngles[i],
+            //     getClosedAngle(i),
+            //     getOpenAngle(i),
+            //     0,
+            //     255);
+
+            // brightness = constrain(brightness, 0, 255);
+
+            // setServoLedGroup(i, brightness);
+
+            // needShow = true;
+
             float ease = fEaseInOut(progress);
-            float angleF = (float)states[i].startAngle + (float)(states[i].targetAngle - states[i].startAngle) * ease;
+
+            float angleF = (float)states[i].startAngle +
+                           (float)(states[i].targetAngle - states[i].startAngle) * ease;
+
             currentAngles[i] = (uint8_t)round(angleF);
             servos[i].write(currentAngles[i]);
+
+            // Плавная яркость по реальному углу сервы
+            float ratio = (angleF - getClosedAngle(i)) /
+                          (float)(getOpenAngle(i) - getClosedAngle(i));
+
+            ratio = constrain(ratio, 0.0f, 1.0f);
+
+            uint8_t brightness = (uint8_t)(ratio * 255.0f);
+
+            setServoLedGroup(i, brightness);
+
+            needShow = true;
         }
 
         else if (states[i].phase == HOLDING)
         {
+
+            setServoLedGroup(i, 255);
+            needShow = true;
             if (now - states[i].startTime >= states[i].holdTime)
             {
                 states[i].phase = MOVING_CLOSE;
@@ -155,7 +204,7 @@ void updateServos()
                 states[i].startTime = now;
                 states[i].duration = 500;
                 // Можно погасить диод уже тут, если хочешь, чтобы он гас в начале закрытия
-                setServoLedGroup(i, offColor);
+                // setServoLedGroup(i, offColor);
                 needShow = true;
             }
         }
@@ -239,10 +288,10 @@ void executeCommand(const ServoCommand &cmd)
             states[i].phase = MOVING_OPEN;
 
             // ЗАЖИГАЕМ СРАЗУ
-            setServoLedGroup(i, activeColor);
+            // setServoLedGroup(i, activeColor);
         }
     }
-    showLeds(); // Один раз обновили ленту после обработки всей маски
+    // showLeds(); // Один раз обновили ленту после обработки всей маски
 }
 
 // --------------------------------------------------

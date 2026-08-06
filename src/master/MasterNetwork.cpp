@@ -131,6 +131,7 @@ void MasterNetwork::registerAnimationCallbacks(
     std::function<void()> onExplosion,
     std::function<void()> onSnake,
     std::function<void()> onCheckmate,
+    std::function<void()> onBreath,
     std::function<void()> onStop)
 {
     _onWaveStart = onWave;
@@ -138,6 +139,7 @@ void MasterNetwork::registerAnimationCallbacks(
     _onExplosionStart = onExplosion;
     _onSnakeStart = onSnake;
     _onCheckmateStart = onCheckmate;
+    _onBreathStart = onBreath;
     _onStop = onStop;
 }
 
@@ -149,9 +151,7 @@ void MasterNetwork::registerHttpRoutes()
     _server.on("/api/pattern", HTTP_POST, [this]()
                {
         String body = _server.arg("plain");
-
-        //   Serial.print("[WEB] Pattern received: ");
-        //   Serial.println(body);
+       
 
         if(body == "wave" && _onWaveStart)
             _onWaveStart();
@@ -167,6 +167,9 @@ void MasterNetwork::registerHttpRoutes()
 
         else if(body == "checkmate" && _onCheckmateStart)
             _onCheckmateStart();
+
+        else if (body == "breath" && _onBreathStart) // <--- Добавлено для Breath
+            _onBreathStart();
 
         _server.send(200,"text/plain","OK"); });
 

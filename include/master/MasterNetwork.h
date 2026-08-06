@@ -25,6 +25,7 @@ public:
         std::function<void()> onExplosion,
         std::function<void()> onSnake,
         std::function<void()> onCheckmate,
+        std::function<void()> onBreath,
         std::function<void()> onStop);
 
     
@@ -36,6 +37,7 @@ private:
     std::function<void()> _onSnakeStart  = nullptr;
     std::function<void()> _onExplosionStart = nullptr;
     std::function<void()> _onCheckmateStart = nullptr;
+    std::function<void()> _onBreathStart = nullptr;
     std::function<void()> _onStop = nullptr;
 
     void setupWiFi();

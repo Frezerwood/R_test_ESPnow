@@ -93,6 +93,7 @@ button:hover {
 <button onclick="runPattern('snake')">🐍 Snake</button>
 
 <button onclick="runPattern('checkmate')">♟ Checkmate</button>
+<button onclick="runPattern('breath')">🫀 Breath</button>
 
 <br>
 

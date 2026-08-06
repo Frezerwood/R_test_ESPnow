@@ -18,6 +18,7 @@ network.registerAnimationCallbacks(
 [](){ anim.startExplosion(); },
 [](){ anim.startSnake(); },
 [](){ anim.startCheckmate(); },
+[](){ anim.startBreath(); },
 [](){ anim.stopAll(); }
 );
 

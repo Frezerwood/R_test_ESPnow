@@ -4,11 +4,17 @@
 static constexpr uint16_t WAVE_STEP_DELAY_MS = 370;
 
 static constexpr uint16_t EXPLOSION_STEP_DELAY_MS = 700;
+static constexpr uint16_t EXP_STEP_DELAY = 300;
+static constexpr uint16_t EXPLOSION_LOOP_PAUSE = 800;
 
 static constexpr uint16_t SNAKE_STEP_DELAY_MS = 170;
 
 static constexpr uint16_t CHECKMATE_STEP_DELAY_MS = 600;
 // static constexpr uint8_t CHECKMATE_MAX_CYCLES = 10;
+
+// Тайминги анимации Дыхания
+static constexpr uint32_t BREATH_CYCLE_MS = 4000; // Полный цикл 4 секунды
+static constexpr uint16_t BREATH_HOLD_MS = 1800;   // Время удержания открытых сервоприводов
 
 AnimationManager::AnimationManager(MasterNetwork &network) : _net(network) {}
 
@@ -33,6 +39,9 @@ void AnimationManager::update()
         break;
     case ANIM_CHECKMATE:
         tickCheckmate();
+        break;
+    case ANIM_BREATH:
+        tickBreath();
         break;
     default:
         break;
@@ -65,6 +74,36 @@ void AnimationManager::startSnake()
 
 //----------Snake-------------
 
+//----------Breath-------------
+void AnimationManager::startBreath() {
+    Serial.println("[Anim] Breath start");
+    _currentAnim = ANIM_BREATH;
+    _animStartTime = millis();
+    
+    // Сразу посылаем команду всем сервоприводам открыть маски на время BREATH_HOLD_MS
+    // (Поскольку все ячейки открываются одновременно)
+    _net.broadcastMatrix(0x0F, 0x0F, 0x0F, 0x0F, BREATH_HOLD_MS);
+}
+
+void AnimationManager::tickBreath() {
+    if (_currentAnim != ANIM_BREATH) return;
+
+    unsigned long now = millis();
+    unsigned long elapsed = (now - _animStartTime) % BREATH_CYCLE_MS;
+
+    // Автоматический перезапуск цикла движения сервоприводов раз в BREATH_CYCLE_MS
+    static unsigned long lastCycleId = 0;
+    unsigned long currentCycleId = (now - _animStartTime) / BREATH_CYCLE_MS;
+    
+    if (currentCycleId != lastCycleId) {
+        lastCycleId = currentCycleId;
+        // Запускаем новый цикл открытия для всей матрицы
+        _net.broadcastMatrix(0x0F, 0x0F, 0x0F, 0x0F, BREATH_HOLD_MS);
+    }
+}
+
+//----------Breath-------------
+
 void AnimationManager::startExplosion()
 {
     Serial.println("[Anim] Explosion start");
@@ -73,54 +112,54 @@ void AnimationManager::startExplosion()
     _explosionStep = 0;
     _lastExplosionTime = millis() - EXPLOSION_STEP_DELAY_MS;
 
-    // tickExplosion();
+    
 }
 
-void AnimationManager::tickExplosion()
-{
 
-    if (_currentAnim != ANIM_EXPLOSION)
-        return;
+void AnimationManager::tickExplosion() {
+    if (_currentAnim != ANIM_EXPLOSION) return;
 
-    if (millis() - _lastExplosionTime < EXPLOSION_STEP_DELAY_MS)
+    // Определяем текущую задержку (на паузе между циклами ждем дольше)
+    uint16_t currentDelay = (_explosionStep == 3) ? EXPLOSION_LOOP_PAUSE : EXP_STEP_DELAY;
+
+    if (millis() - _lastExplosionTime < currentDelay)
         return;
 
     switch (_explosionStep)
     {
     case 0:
-        setCells({{1, 1}, {1, 2}, {2, 1}, {2, 2}});
+        // 1. Центр (2x2)
+        setCells({
+            {1,1}, {1,2},
+            {2,1}, {2,2}
+        });
         break;
 
     case 1:
-        // Кольцо вокруг центра (8 ячеек, БЕЗ центра)
+        // 2. Среднее кольцо
         setCells({
-            {0, 1}, {0, 2},
-            {1, 0},             {1, 3},
-                                {2, 3},
-            {2, 0},
-            {3, 1}, {3, 2}
+            {0,1}, {0,2}, {1,0}, {1,3},
+            {2,0}, {2,3}, {3,1}, {3,2}
         });
         break;
 
-   case 2:
-        // Внешние углы (4 ячейки, БЕЗ центра и кольца)
+    case 2:
+        // 3. Внешние углы
         setCells({
-            {0, 0}, {0, 3},
-            {3, 0}, {3, 3}
+            {0,0}, {0,3},
+            {3,0}, {3,3}
         });
         break;
 
-    // default:
-    //     Serial.println("[Anim] Explosion finished");
-    //     _currentAnim = ANIM_NONE;
-    //     return;
+    case 3:
+        // 4. Пауза в затухании перед следующим взрывом.
+        // Перебрасываем счетчик в 0, создавая БЕСКОНЕЧНЫЙ ЦИКЛ.
+        _explosionStep = 0;
+        _lastExplosionTime = millis();
+        return;
     }
 
     _explosionStep++;
-    if (_explosionStep >=3)
-    {
-       _explosionStep = 0; // Сбрасываем шаг для повторного запуска взрыва
-    }
     _lastExplosionTime = millis();
 }
 

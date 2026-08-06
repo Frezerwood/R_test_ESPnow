@@ -95,7 +95,8 @@ enum AnimationType
     ANIM_ROWS,
     ANIM_EXPLOSION,
     ANIM_SNAKE,
-    ANIM_CHECKMATE
+    ANIM_CHECKMATE,
+    ANIM_BREATH
 };
 
 class AnimationManager
@@ -109,8 +110,9 @@ public:
     void startRowsTest();
     void startCheckmate();
     void startSnake();
-    void stopAll();
+    void startBreath();
     void startExplosion();
+    void stopAll();
     
 
 private:
@@ -118,6 +120,8 @@ private:
     AnimationType _currentAnim = ANIM_NONE;
 
     uint8_t _snakeHead = 0;
+
+    unsigned long _animStartTime = 0;
 
     unsigned long _lastStepTime = 0;
     int _currentStep = 0;
@@ -130,7 +134,7 @@ private:
     void tickRows();
     void tickExplosion();
     void tickSnake();
-
+    void tickBreath();
     void tickCheckmate();
 
     uint8_t _checkmateStep = 0;
@@ -171,6 +175,7 @@ public:
         std::function<void()> onExplosion,
         std::function<void()> onSnake,
         std::function<void()> onCheckmate,
+        std::function<void()> onBreath,
         std::function<void()> onStop);
 
     
@@ -182,6 +187,7 @@ private:
     std::function<void()> _onSnakeStart  = nullptr;
     std::function<void()> _onExplosionStart = nullptr;
     std::function<void()> _onCheckmateStart = nullptr;
+    std::function<void()> _onBreathStart = nullptr;
     std::function<void()> _onStop = nullptr;
 
     void setupWiFi();
@@ -648,6 +654,7 @@ button:hover {
 <button onclick="runPattern('snake')">🐍 Snake</button>
 
 <button onclick="runPattern('checkmate')">♟ Checkmate</button>
+<button onclick="runPattern('breath')">🫀 Breath</button>
 
 <br>
 
@@ -730,7 +737,7 @@ monitor_filters = send_on_enter
 
 lib_deps =
     madhephaestus/ESP32Servo @ ^3.0.6
-    adafruit/Adafruit NeoPixel @ ^1.12.0
+    fastled/FastLED @ ^3.10.3
 
 [env:master]
 board = esp32dev
@@ -848,11 +855,17 @@ void indicator_blink(uint16_t duration_ms) {
 static constexpr uint16_t WAVE_STEP_DELAY_MS = 370;
 
 static constexpr uint16_t EXPLOSION_STEP_DELAY_MS = 700;
+static constexpr uint16_t EXP_STEP_DELAY = 300;
+static constexpr uint16_t EXPLOSION_LOOP_PAUSE = 800;
 
 static constexpr uint16_t SNAKE_STEP_DELAY_MS = 170;
 
 static constexpr uint16_t CHECKMATE_STEP_DELAY_MS = 600;
-static constexpr uint8_t CHECKMATE_MAX_CYCLES = 10;
+// static constexpr uint8_t CHECKMATE_MAX_CYCLES = 10;
+
+// Тайминги анимации Дыхания
+static constexpr uint32_t BREATH_CYCLE_MS = 4000; // Полный цикл 4 секунды
+static constexpr uint16_t BREATH_HOLD_MS = 1800;   // Время удержания открытых сервоприводов
 
 AnimationManager::AnimationManager(MasterNetwork &network) : _net(network) {}
 
@@ -872,11 +885,14 @@ void AnimationManager::update()
     case ANIM_EXPLOSION:
         tickExplosion();
         break;
-        case ANIM_SNAKE:
-    tickSnake();
-    break;
-        case ANIM_CHECKMATE:
+    case ANIM_SNAKE:
+        tickSnake();
+        break;
+    case ANIM_CHECKMATE:
         tickCheckmate();
+        break;
+    case ANIM_BREATH:
+        tickBreath();
         break;
     default:
         break;
@@ -885,22 +901,18 @@ void AnimationManager::update()
 
 //----------Snake-------------
 
-static constexpr std::pair<uint8_t,uint8_t> snakePath[] =
-{
-    {0,0}, {0,1}, {0,2}, {0,3},
-    {1,3}, {1,2}, {1,1}, {1,0},
-    {2,0}, {2,1}, {2,2}, {2,3},
-    {3,3}, {3,2}, {3,1}, {3,0},
-    
-    // To home
-    {2,0},
-    {1,0},
-    {0,0}
-};
+static constexpr std::pair<uint8_t, uint8_t> snakePath[] =
+    {
+        {0, 0}, {0, 1}, {0, 2}, {0, 3}, {1, 3}, {1, 2}, {1, 1}, {1, 0}, {2, 0}, {2, 1}, {2, 2}, {2, 3}, {3, 3}, {3, 2}, {3, 1}, {3, 0},
+
+        // To home
+        {2, 0},
+        {1, 0},
+        {0, 0}};
 
 static constexpr uint8_t SNAKE_PATH_SIZE = sizeof(snakePath) / sizeof(snakePath[0]);
 
-    void AnimationManager::startSnake()
+void AnimationManager::startSnake()
 {
     Serial.println("[Anim] Snake start");
 
@@ -913,6 +925,36 @@ static constexpr uint8_t SNAKE_PATH_SIZE = sizeof(snakePath) / sizeof(snakePath[
 
 //----------Snake-------------
 
+//----------Breath-------------
+void AnimationManager::startBreath() {
+    Serial.println("[Anim] Breath start");
+    _currentAnim = ANIM_BREATH;
+    _animStartTime = millis();
+    
+    // Сразу посылаем команду всем сервоприводам открыть маски на время BREATH_HOLD_MS
+    // (Поскольку все ячейки открываются одновременно)
+    _net.broadcastMatrix(0x0F, 0x0F, 0x0F, 0x0F, BREATH_HOLD_MS);
+}
+
+void AnimationManager::tickBreath() {
+    if (_currentAnim != ANIM_BREATH) return;
+
+    unsigned long now = millis();
+    unsigned long elapsed = (now - _animStartTime) % BREATH_CYCLE_MS;
+
+    // Автоматический перезапуск цикла движения сервоприводов раз в BREATH_CYCLE_MS
+    static unsigned long lastCycleId = 0;
+    unsigned long currentCycleId = (now - _animStartTime) / BREATH_CYCLE_MS;
+    
+    if (currentCycleId != lastCycleId) {
+        lastCycleId = currentCycleId;
+        // Запускаем новый цикл открытия для всей матрицы
+        _net.broadcastMatrix(0x0F, 0x0F, 0x0F, 0x0F, BREATH_HOLD_MS);
+    }
+}
+
+//----------Breath-------------
+
 void AnimationManager::startExplosion()
 {
     Serial.println("[Anim] Explosion start");
@@ -921,17 +963,23 @@ void AnimationManager::startExplosion()
     _explosionStep = 0;
     _lastExplosionTime = millis() - EXPLOSION_STEP_DELAY_MS;
 
-    // tickExplosion();
+    
 }
 
-void AnimationManager::tickExplosion()
-{
-    if (millis() - _lastExplosionTime < EXPLOSION_STEP_DELAY_MS)
+
+void AnimationManager::tickExplosion() {
+    if (_currentAnim != ANIM_EXPLOSION) return;
+
+    // Определяем текущую задержку (на паузе между циклами ждем дольше)
+    uint16_t currentDelay = (_explosionStep == 3) ? EXPLOSION_LOOP_PAUSE : EXP_STEP_DELAY;
+
+    if (millis() - _lastExplosionTime < currentDelay)
         return;
 
     switch (_explosionStep)
     {
     case 0:
+        // 1. Центр (2x2)
         setCells({
             {1,1}, {1,2},
             {2,1}, {2,2}
@@ -939,30 +987,26 @@ void AnimationManager::tickExplosion()
         break;
 
     case 1:
+        // 2. Среднее кольцо
         setCells({
-            {0,1}, {0,2},
-
-            {1,0}, {1,1}, {1,2}, {1,3},
-
-            {2,0}, {2,1}, {2,2}, {2,3},
-
-            {3,1}, {3,2}
+            {0,1}, {0,2}, {1,0}, {1,3},
+            {2,0}, {2,3}, {3,1}, {3,2}
         });
         break;
 
     case 2:
-        for (uint8_t r = 0; r < GLOBAL_ROWS; r++)
-        {
-            for (uint8_t c = 0; c < GLOBAL_COLS; c++)
-            {
-                _net.setCell(r, c, HOLD_MS);
-            }
-        }
+        // 3. Внешние углы
+        setCells({
+            {0,0}, {0,3},
+            {3,0}, {3,3}
+        });
         break;
 
-    default:
-        Serial.println("[Anim] Explosion finished");
-        _currentAnim = ANIM_NONE;
+    case 3:
+        // 4. Пауза в затухании перед следующим взрывом.
+        // Перебрасываем счетчик в 0, создавая БЕСКОНЕЧНЫЙ ЦИКЛ.
+        _explosionStep = 0;
+        _lastExplosionTime = millis();
         return;
     }
 
@@ -975,8 +1019,18 @@ void AnimationManager::startWave()
     Serial.println("[Anim] Run WAVE start");
     _currentAnim = ANIM_WAVE;
     _currentStep = 0;
-    _lastStepTime = millis();
-    tickWave(); // Запускаем первый шаг немедленно
+    
+    // ХИТРОСТЬ: Устанавливаем время в прошлое на величину задержки.
+    // Благодаря этому при первом же вызове tickWave() условие 
+    // (millis() - _lastStepTime < WAVE_STEP_DELAY_MS) будет ложным, 
+    // и первый шаг выполнится мгновенно. А все последующие шаги 
+    // будут ждать положенные WAVE_STEP_DELAY_MS.
+    _lastStepTime = millis() - WAVE_STEP_DELAY_MS; 
+    
+    // Вызов tickWave() отсюда можно убрать, он и так сработает 
+    // в следующем цикле loop() -> update(), но если хочешь 
+    // мгновенной реакции прямо сейчас - оставь:
+    tickWave(); 
 }
 
 void AnimationManager::startRowsTest()
@@ -1001,17 +1055,21 @@ void AnimationManager::startCheckmate()
     _lastCheckmateTime = millis() - CHECKMATE_STEP_DELAY_MS;
 }
 
-
 void AnimationManager::stopAll()
 {
     _currentAnim = ANIM_NONE;
+
     _net.broadcastMatrix(0, 0, 0, 0, 0);
 }
 
 void AnimationManager::tickWave()
 {
-    // Проверка интервала времени для неблокирующего шага волны
-    if (_currentStep > 0 && (millis() - _lastStepTime < WAVE_STEP_DELAY_MS))
+    if (_currentAnim != ANIM_WAVE)
+        return;
+
+    // 1. ЕДИНАЯ проверка задержки. Убрали "_currentStep > 0".
+    // Теперь ритм между любыми двумя шагами всегда строго WAVE_STEP_DELAY_MS.
+    if (millis() - _lastStepTime < WAVE_STEP_DELAY_MS)
     {
         return;
     }
@@ -1029,54 +1087,58 @@ void AnimationManager::tickWave()
                 }
             }
         }
-        _lastStepTime = millis();
         _currentStep++;
     }
     else
     {
-        Serial.println("[Anim] Wave finished");
-        _currentAnim = ANIM_NONE;
+        //Serial.println("[Anim] Wave finished");
+        //_currentAnim = ANIM_NONE;
+        //return; // Выходим, чтобы не обновлять таймер после завершения
+        _currentStep = 0; // Сбрасываем шаг для повторного запуска волны
     }
+
+    // 2. ГЛАВНЫЙ СЕКРЕТ: Обновляем таймер В САМОМ КОНЦЕ.
+    // Это гарантирует идеальную паузу между каждой диагональю.
+    _lastStepTime = millis();
 }
 
 void AnimationManager::tickRows()
 {
+
+    if (_currentAnim != ANIM_ROWS)
+        return;
+
     // Проверка интервала времени между рядами
-    if (_currentStep > 0 && (millis() - _lastStepTime < STEP_DELAY_MS))
+    if (millis() - _lastStepTime < STEP_DELAY_MS)
     {
         return;
     }
 
-    if (_repeatCount < 3)
+    if (_currentStep < 4)
     {
-        if (_currentStep < 4)
+        // Активируем всю строку целиком на текущем шаге
+        for (uint8_t c = 0; c < 4; c++)
         {
-            // Активируем всю строку целиком на текущем шаге
-            for (uint8_t c = 0; c < 4; c++)
-            {
-                _net.setCell(_currentStep, c, HOLD_MS);
-            }
-            _lastStepTime = millis();
-            _currentStep++;
+            _net.setCell(_currentStep, c, HOLD_MS);
         }
-        else
-        {
-            _currentStep = 0;
-            _repeatCount++;
-        }
+        // _lastStepTime = millis();
+        _currentStep++;
     }
     else
     {
-        Serial.println("[Anim] Rows test finished");
-        _currentAnim = ANIM_NONE;
+        _currentStep = 0;
+        _repeatCount++;
     }
+
+    _lastStepTime = millis();
 }
 
 void AnimationManager::tickSnake()
 {
 
-    if (_currentAnim != ANIM_SNAKE) return;
-    
+    if (_currentAnim != ANIM_SNAKE)
+        return;
+
     if (millis() - _lastStepTime < SNAKE_STEP_DELAY_MS)
         return;
 
@@ -1088,11 +1150,6 @@ void AnimationManager::tickSnake()
 
     if (_snakeHead >= SNAKE_PATH_SIZE)
     {
-        // Serial.println("[Anim] Snake finished");
-
-        // _currentAnim = ANIM_NONE;
-        // return;
-
         Serial.println("[Anim] Snake restart (loop)");
         _snakeHead = 0; // Сбрасываем индекс на начало массива
     }
@@ -1102,6 +1159,10 @@ void AnimationManager::tickSnake()
 
 void AnimationManager::tickCheckmate()
 {
+
+    if (_currentAnim != ANIM_CHECKMATE)
+        return;
+
     if (millis() - _lastCheckmateTime < CHECKMATE_STEP_DELAY_MS)
         return;
 
@@ -1109,42 +1170,18 @@ void AnimationManager::tickCheckmate()
     {
     case 0:
 
-        setCells({
-            {0,0}, {0,2},
-            {1,1}, {1,3},
-            {2,0}, {2,2},
-            {3,1}, {3,3}
-        });
+        setCells({{0, 0}, {0, 2}, {1, 1}, {1, 3}, {2, 0}, {2, 2}, {3, 1}, {3, 3}});
 
         break;
 
     case 1:
 
-        setCells({
-            {0,1}, {0,3},
-            {1,0}, {1,2},
-            {2,1}, {2,3},
-            {3,0}, {3,2}
-        });
+        setCells({{0, 1}, {0, 3}, {1, 0}, {1, 2}, {2, 1}, {2, 3}, {3, 0}, {3, 2}});
 
         break;
     }
 
     _checkmateStep ^= 1;
-
-    // Закончили полный цикл A -> B
-    if (_checkmateStep == 0)
-    {
-        _checkmateCycle++;
-
-        if (_checkmateCycle >= CHECKMATE_MAX_CYCLES)
-        {
-            Serial.println("[Anim] Checkmate finished");
-
-            _currentAnim = ANIM_NONE;
-            return;
-        }
-    }
 
     _lastCheckmateTime = millis();
 }
@@ -1295,6 +1332,7 @@ void MasterNetwork::registerAnimationCallbacks(
     std::function<void()> onExplosion,
     std::function<void()> onSnake,
     std::function<void()> onCheckmate,
+    std::function<void()> onBreath,
     std::function<void()> onStop)
 {
     _onWaveStart = onWave;
@@ -1302,22 +1340,19 @@ void MasterNetwork::registerAnimationCallbacks(
     _onExplosionStart = onExplosion;
     _onSnakeStart = onSnake;
     _onCheckmateStart = onCheckmate;
+    _onBreathStart = onBreath;
     _onStop = onStop;
 }
 
 void MasterNetwork::registerHttpRoutes()
 {
-        _server.on("/", HTTP_GET, [this]()
-    {
-        _server.send(200, "text/html", MAIN_PAGE);
-    });
+    _server.on("/", HTTP_GET, [this]()
+               { _server.send(200, "text/html", MAIN_PAGE); });
 
     _server.on("/api/pattern", HTTP_POST, [this]()
                {
         String body = _server.arg("plain");
-
-        //   Serial.print("[WEB] Pattern received: ");
-        //   Serial.println(body);
+       
 
         if(body == "wave" && _onWaveStart)
             _onWaveStart();
@@ -1334,18 +1369,20 @@ void MasterNetwork::registerHttpRoutes()
         else if(body == "checkmate" && _onCheckmateStart)
             _onCheckmateStart();
 
+        else if (body == "breath" && _onBreathStart) // <--- Добавлено для Breath
+            _onBreathStart();
+
         _server.send(200,"text/plain","OK"); });
 
-    // _server.on("/api/stop", HTTP_POST, [this]()
-    //            {
-    //     broadcastMatrix(0,0,0,0,0);
-    //     _server.send(200,"text/plain","STOP"); });
+    _server.on("/api/stop", HTTP_POST, [this]()
+               {
+    if (_onStop) _onStop();
+    _server.send(200, "text/plain", "STOP"); });
 
-     // Добавляем обработчик остановки:
-    _server.on("/stop", HTTP_GET, [this]() {
-        if (_onStop) _onStop(); // вызов коллбэка stopAll()
-        _server.send(200, "text/plain", "OK");
-    });
+    _server.on("/stop", HTTP_GET, [this]()
+               {
+if (_onStop) _onStop(); // вызов коллбэка stopAll()
+_server.send(200, "text/plain", "OK"); });
 
     _server.on("/api/speed", HTTP_POST, [this]()
                {
@@ -1452,6 +1489,7 @@ network.registerAnimationCallbacks(
 [](){ anim.startExplosion(); },
 [](){ anim.startSnake(); },
 [](){ anim.startCheckmate(); },
+[](){ anim.startBreath(); },
 [](){ anim.stopAll(); }
 );
 
@@ -1477,21 +1515,34 @@ void loop() {
 #include <esp_idf_version.h>
 #include "config.h"
 #include "protocol.h"
-#include <Adafruit_NeoPixel.h>
+// #include <Adafruit_NeoPixel.h>
 #include "indicator.h"
 #include "esp_wifi.h"
 #include <Preferences.h>
-#include "calibration_page.h"
+#include "web/Calibration_Page.h"
+#include "FastLED.h"
 
 #define LED_PIN 10
-#define NUM_LEDS 4
-#define LED_BRIGHT 150
+#define NUM_LEDS 16
+#define LED_BRIGHT 250
+
+// Эта партия WS2811 имеет порядок каналов BRG
+#define LED_TYPE WS2811
+#define COLOR_ORDER BRG
+
+#define LEDS_PER_SERVO 4
+
+CRGB leds[NUM_LEDS];
+
+// const CRGB activeColor = CRGB(255, 100, 0);
+const CRGB activeColor = CRGB::Red; // Цвет для открытого состояния (R, G, B)
+const CRGB offColor = CRGB::Black;
 
 Preferences prefs;
 
 int currentOffsets[4] = {0, 0, 0, 0}; // Калибровочные офсеты в оперативной памяти
 
-Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
+// Adafruit_NeoPixel strip(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
 
 void handleCalibrationLive(uint8_t servo, int8_t offset);
 
@@ -1499,9 +1550,9 @@ void handleCalibrationSave(uint8_t servo);
 
 void handleCalibrationSaveAll();
 
-// Цвет для открытого состояния (R, G, B)
-uint32_t activeColor = strip.Color(255, 100, 0); // Оранжевый/Теплый
-uint32_t offColor = strip.Color(0, 0, 0);        // Выключено
+// // Цвет для открытого состояния (R, G, B)
+// uint32_t activeColor = strip.Color(255, 100, 0); // Оранжевый/Теплый
+// uint32_t offColor = strip.Color(0, 0, 0);        // Выключено
 
 // Состояния каждой сервомашинки
 enum ServoPhase
@@ -1535,16 +1586,51 @@ uint8_t clampAngle(int value)
     return (uint8_t)constrain(value, 0, 180);
 }
 
-// uint8_t getClosedAngle(uint8_t idx)
+void setServoLedGroup(uint8_t servo, const CRGB &color)
+{
+    uint8_t first = servo * LEDS_PER_SERVO;
+
+    for (uint8_t i = 0; i < LEDS_PER_SERVO; i++)
+    {
+        leds[first + i] = color;
+    }
+}
+
+// void setServoLedGroup(uint8_t servo, uint8_t brightness)
 // {
-//     return clampAngle(CENTER_ANGLE + SERVO_OFFSETS[idx]);
+//     uint8_t first = servo * LEDS_PER_SERVO;
+
+//     CRGB color = activeColor;
+//     color.nscale8_video(brightness);
+
+//     for (uint8_t i = 0; i < LEDS_PER_SERVO; i++)
+//     {
+//         leds[first + i] = color;
+//     }
 // }
 
-// uint8_t getOpenAngle(uint8_t idx)
-// {
-//     return clampAngle(CENTER_ANGLE + SERVO_OFFSETS[idx] + OPEN_DELTA);
-// }
+void setServoLedGroup(uint8_t servo, uint8_t brightness)
+{
+    uint8_t first = servo * LEDS_PER_SERVO;
 
+    // Плавно меняем оттенок:
+    // 0  -> красный
+    // 12 -> оранжевый
+    uint8_t hue = map(brightness, 0, 255, 0, 12);
+
+    // Полная насыщенность, яркость соответствует положению сервы
+    CHSV hsv(hue, 255, brightness);
+
+    for (uint8_t i = 0; i < LEDS_PER_SERVO; i++)
+    {
+        leds[first + i] = hsv;   // FastLED сам преобразует HSV -> RGB
+    }
+}
+
+void showLeds()
+{
+    FastLED.show();
+}
 uint8_t getClosedAngle(uint8_t idx)
 {
     return clampAngle(CENTER_ANGLE + currentOffsets[idx]);
@@ -1590,20 +1676,56 @@ void updateServos()
                 else
                 {
                     states[i].phase = IDLE;
-                    // ГАСИМ ДИОД, когда закрытие завершено
-                    strip.setPixelColor(i, strip.Color(0, 0, 0));
-                    needShow = true;
+                    // // ГАСИМ ДИОД, когда закрытие завершено
+                    // setServoLedGroup(i, offColor);
+                    // needShow = true;
                 }
             }
 
+            // float ease = fEaseInOut(progress);
+            // float angleF = (float)states[i].startAngle + (float)(states[i].targetAngle - states[i].startAngle) * ease;
+            // currentAngles[i] = (uint8_t)round(angleF);
+            // servos[i].write(currentAngles[i]);
+
+            // uint8_t brightness = map(
+            //     currentAngles[i],
+            //     getClosedAngle(i),
+            //     getOpenAngle(i),
+            //     0,
+            //     255);
+
+            // brightness = constrain(brightness, 0, 255);
+
+            // setServoLedGroup(i, brightness);
+
+            // needShow = true;
+
             float ease = fEaseInOut(progress);
-            float angleF = (float)states[i].startAngle + (float)(states[i].targetAngle - states[i].startAngle) * ease;
+
+            float angleF = (float)states[i].startAngle +
+                           (float)(states[i].targetAngle - states[i].startAngle) * ease;
+
             currentAngles[i] = (uint8_t)round(angleF);
             servos[i].write(currentAngles[i]);
+
+            // Плавная яркость по реальному углу сервы
+            float ratio = (angleF - getClosedAngle(i)) /
+                          (float)(getOpenAngle(i) - getClosedAngle(i));
+
+            ratio = constrain(ratio, 0.0f, 1.0f);
+
+            uint8_t brightness = (uint8_t)(ratio * 255.0f);
+
+            setServoLedGroup(i, brightness);
+
+            needShow = true;
         }
 
         else if (states[i].phase == HOLDING)
         {
+
+            setServoLedGroup(i, 255);
+            needShow = true;
             if (now - states[i].startTime >= states[i].holdTime)
             {
                 states[i].phase = MOVING_CLOSE;
@@ -1612,13 +1734,15 @@ void updateServos()
                 states[i].startTime = now;
                 states[i].duration = 500;
                 // Можно погасить диод уже тут, если хочешь, чтобы он гас в начале закрытия
+                // setServoLedGroup(i, offColor);
+                needShow = true;
             }
         }
     }
 
     if (needShow)
     {
-        strip.show(); // Обновляем ленту только если какой-то диод реально выключился
+        showLeds(); // Обновляем ленту только если какой-то диод реально выключился
     }
 }
 
@@ -1694,10 +1818,10 @@ void executeCommand(const ServoCommand &cmd)
             states[i].phase = MOVING_OPEN;
 
             // ЗАЖИГАЕМ СРАЗУ
-            strip.setPixelColor(i, strip.Color(255, 100, 0));
+            // setServoLedGroup(i, activeColor);
         }
     }
-    strip.show(); // Один раз обновили ленту после обработки всей маски
+    // showLeds(); // Один раз обновили ленту после обработки всей маски
 }
 
 // --------------------------------------------------
@@ -1788,10 +1912,25 @@ void setup()
 
     indicator_init(); // Инициализация встроенного светодиода для индикации
 
-    // --- 1. Инициализация ленты (ДОБАВИТЬ ЭТО) ---
-    strip.begin();
-    strip.setBrightness(LED_BRIGHT);
-    strip.show(); // Все диоды выключены при старте
+    FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, NUM_LEDS);
+    // .setCorrection(TypicalLEDStrip);
+
+    FastLED.setBrightness(LED_BRIGHT);
+
+    // fill_solid(leds, NUM_LEDS, CRGB::Magenta1);
+    // FastLED.show();
+    // delay(5000);
+
+    // fill_solid(leds, NUM_LEDS, CRGB::Orange);
+    // FastLED.show();
+    // delay(5000);
+
+    // fill_solid(leds, NUM_LEDS, CRGB(255, 60, 0));
+    // FastLED.show();
+    // delay(5000);
+
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
+    FastLED.show();
 
     // Инициализация серво
     ESP32PWM::allocateTimer(0);

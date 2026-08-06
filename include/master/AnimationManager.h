@@ -10,7 +10,8 @@ enum AnimationType
     ANIM_ROWS,
     ANIM_EXPLOSION,
     ANIM_SNAKE,
-    ANIM_CHECKMATE
+    ANIM_CHECKMATE,
+    ANIM_BREATH
 };
 
 class AnimationManager
@@ -24,8 +25,9 @@ public:
     void startRowsTest();
     void startCheckmate();
     void startSnake();
-    void stopAll();
+    void startBreath();
     void startExplosion();
+    void stopAll();
     
 
 private:
@@ -33,6 +35,8 @@ private:
     AnimationType _currentAnim = ANIM_NONE;
 
     uint8_t _snakeHead = 0;
+
+    unsigned long _animStartTime = 0;
 
     unsigned long _lastStepTime = 0;
     int _currentStep = 0;
@@ -45,7 +49,7 @@ private:
     void tickRows();
     void tickExplosion();
     void tickSnake();
-
+    void tickBreath();
     void tickCheckmate();
 
     uint8_t _checkmateStep = 0;

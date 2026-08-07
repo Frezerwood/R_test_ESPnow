@@ -92,19 +92,6 @@ bool MasterNetwork::sendServoMaskCommand(uint8_t slaveId, uint8_t servoMask, uin
     return (result == ESP_OK);
 }
 
-// void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t m3, uint16_t hold)
-// {
-//     FullMatrixCommand cmd;
-//     cmd.masks[0] = m0;
-//     cmd.masks[1] = m1;
-//     cmd.masks[2] = m2;
-//     cmd.masks[3] = m3;
-//     cmd.holdMs = hold;
-
-//     uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-//     esp_now_send(broadcastAddress, (uint8_t *)&cmd, sizeof(cmd));
-// }
-
 void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1,
                                     uint8_t m2, uint8_t m3,
                                     uint16_t hold)
@@ -113,6 +100,20 @@ void MasterNetwork::broadcastMatrix(uint8_t m0, uint8_t m1,
     sendServoMaskCommand(1, m1, hold);
     sendServoMaskCommand(2, m2, hold);
     sendServoMaskCommand(3, m3, hold);
+}
+
+void MasterNetwork::broadcastLedColor(uint8_t colorId)
+{
+    LedColorCommand cmd;
+    cmd.colorId = colorId;
+
+    for (int i = 0; i < 4; i++)
+    {
+        esp_now_send(
+            SLAVE_MACS[i],
+            (uint8_t *)&cmd,
+            sizeof(cmd));
+    }
 }
 
 void MasterNetwork::setCell(uint8_t row, uint8_t col, uint16_t holdMs)
@@ -148,6 +149,21 @@ void MasterNetwork::registerHttpRoutes()
     _server.on("/", HTTP_GET, [this]()
                { _server.send(200, "text/html", MAIN_PAGE); });
 
+    _server.on("/api/color", HTTP_POST, [this]()
+               {
+    if (!_server.hasArg("id"))
+    {
+        _server.send(400, "text/plain", "Missing id");
+        return;
+    }
+
+    uint8_t color =
+        _server.arg("id").toInt();
+
+    broadcastLedColor(color);
+
+    _server.send(200, "text/plain", "OK"); });
+    
     _server.on("/api/pattern", HTTP_POST, [this]()
                {
         String body = _server.arg("plain");

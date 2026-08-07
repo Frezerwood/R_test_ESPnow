@@ -95,6 +95,18 @@ button:hover {
 <button onclick="runPattern('checkmate')">♟ Checkmate</button>
 <button onclick="runPattern('breath')">🫀 Breath</button>
 
+<h3>LED Color</h3>
+
+<div class="colors">
+
+<button onclick="setColor(0)">🔴</button>
+<button onclick="setColor(1)">🟢</button>
+<button onclick="setColor(2)">🔵</button>
+<button onclick="setColor(3)">🟠</button>
+<button onclick="setColor(4)">⚪</button>
+
+</div>
+
 <br>
 
 <button class="stop" onclick="stopAll()">STOP</button>
@@ -151,6 +163,13 @@ async function setSpeed()
     });
 }
 
+async function setColor(id)
+{
+    await fetch("/api/color?id=" + id,
+    {
+        method:"POST"
+    });
+}
 </script>
 
 </div>

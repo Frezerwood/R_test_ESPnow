@@ -74,6 +74,7 @@ void AnimationManager::startSnake()
 
 //----------Snake-------------
 
+
 //----------Breath-------------
 void AnimationManager::startBreath() {
     Serial.println("[Anim] Breath start");

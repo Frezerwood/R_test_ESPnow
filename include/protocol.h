@@ -20,3 +20,16 @@ enum CalibCmdType : uint8_t
     CMD_CALIB_SAVE_ALL = 2
 };
 
+enum LedColor : uint8_t
+{
+    LED_RED = 0,
+    LED_GREEN,
+    LED_BLUE,
+    LED_ORANGE,
+    LED_WHITE
+};
+
+struct LedColorCommand
+{
+    uint8_t colorId;
+};

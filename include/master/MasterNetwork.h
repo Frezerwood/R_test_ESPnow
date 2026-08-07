@@ -18,6 +18,8 @@ public:
     void broadcastMatrix(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t m3, uint16_t hold);
     void setCell(uint8_t row, uint8_t col, uint16_t holdMs);
 
+    void broadcastLedColor(uint8_t colorId);
+
     // Регистрация коллбэков для связи веб-сервера и менеджера анимаций
     void registerAnimationCallbacks(
         std::function<void()> onWave,

@@ -16,6 +16,16 @@
 #define NUM_LEDS 16
 #define LED_BRIGHT 250
 
+CRGB activeColor = CRGB::Red;
+
+static constexpr CRGB COLOR_TABLE[] =
+    {
+        CRGB::Red,
+        CRGB::Green,
+        CRGB::Blue,
+        CRGB(255, 60, 0), // проверенный оранжевый
+        CRGB::White};
+
 // Эта партия WS2811 имеет порядок каналов BRG
 #define LED_TYPE WS2811
 #define COLOR_ORDER BRG
@@ -25,7 +35,7 @@
 CRGB leds[NUM_LEDS];
 
 // const CRGB activeColor = CRGB(255, 100, 0);
-const CRGB activeColor = CRGB::Red; // Цвет для открытого состояния (R, G, B)
+// const CRGB activeColor = CRGB::Red; // Цвет для открытого состояния (R, G, B)
 const CRGB offColor = CRGB::Black;
 
 Preferences prefs;
@@ -39,10 +49,6 @@ void handleCalibrationLive(uint8_t servo, int8_t offset);
 void handleCalibrationSave(uint8_t servo);
 
 void handleCalibrationSaveAll();
-
-// // Цвет для открытого состояния (R, G, B)
-// uint32_t activeColor = strip.Color(255, 100, 0); // Оранжевый/Теплый
-// uint32_t offColor = strip.Color(0, 0, 0);        // Выключено
 
 // Состояния каждой сервомашинки
 enum ServoPhase
@@ -76,6 +82,7 @@ uint8_t clampAngle(int value)
     return (uint8_t)constrain(value, 0, 180);
 }
 
+// Reserved for future direct RGB effects
 void setServoLedGroup(uint8_t servo, const CRGB &color)
 {
     uint8_t first = servo * LEDS_PER_SERVO;
@@ -86,34 +93,16 @@ void setServoLedGroup(uint8_t servo, const CRGB &color)
     }
 }
 
-// void setServoLedGroup(uint8_t servo, uint8_t brightness)
-// {
-//     uint8_t first = servo * LEDS_PER_SERVO;
-
-//     CRGB color = activeColor;
-//     color.nscale8_video(brightness);
-
-//     for (uint8_t i = 0; i < LEDS_PER_SERVO; i++)
-//     {
-//         leds[first + i] = color;
-//     }
-// }
-
 void setServoLedGroup(uint8_t servo, uint8_t brightness)
 {
     uint8_t first = servo * LEDS_PER_SERVO;
 
-    // Плавно меняем оттенок:
-    // 0  -> красный
-    // 12 -> оранжевый
-    uint8_t hue = map(brightness, 0, 255, 0, 12);
-
-    // Полная насыщенность, яркость соответствует положению сервы
-    CHSV hsv(hue, 255, brightness);
+    CRGB color = activeColor;
+    color.nscale8_video(brightness);
 
     for (uint8_t i = 0; i < LEDS_PER_SERVO; i++)
     {
-        leds[first + i] = hsv;   // FastLED сам преобразует HSV -> RGB
+        leds[first + i] = color;
     }
 }
 
@@ -129,6 +118,24 @@ uint8_t getClosedAngle(uint8_t idx)
 uint8_t getOpenAngle(uint8_t idx)
 {
     return clampAngle(CENTER_ANGLE + currentOffsets[idx] + OPEN_DELTA);
+}
+
+void refreshLedColors()
+{
+    for (uint8_t i = 0; i < 4; i++)
+    {
+        float ratio =
+            (currentAngles[i] - getClosedAngle(i)) /
+            (float)(getOpenAngle(i) - getClosedAngle(i));
+
+        ratio = constrain(ratio, 0.0f, 1.0f);
+
+        uint8_t brightness = (uint8_t)(ratio * 255.0f);
+
+        setServoLedGroup(i, brightness);
+    }
+
+    FastLED.show();
 }
 
 // Математика Ease-In-Out
@@ -166,29 +173,8 @@ void updateServos()
                 else
                 {
                     states[i].phase = IDLE;
-                    // // ГАСИМ ДИОД, когда закрытие завершено
-                    // setServoLedGroup(i, offColor);
-                    // needShow = true;
                 }
             }
-
-            // float ease = fEaseInOut(progress);
-            // float angleF = (float)states[i].startAngle + (float)(states[i].targetAngle - states[i].startAngle) * ease;
-            // currentAngles[i] = (uint8_t)round(angleF);
-            // servos[i].write(currentAngles[i]);
-
-            // uint8_t brightness = map(
-            //     currentAngles[i],
-            //     getClosedAngle(i),
-            //     getOpenAngle(i),
-            //     0,
-            //     255);
-
-            // brightness = constrain(brightness, 0, 255);
-
-            // setServoLedGroup(i, brightness);
-
-            // needShow = true;
 
             float ease = fEaseInOut(progress);
 
@@ -223,8 +209,7 @@ void updateServos()
                 states[i].targetAngle = getClosedAngle(i);
                 states[i].startTime = now;
                 states[i].duration = 500;
-                // Можно погасить диод уже тут, если хочешь, чтобы он гас в начале закрытия
-                // setServoLedGroup(i, offColor);
+
                 needShow = true;
             }
         }
@@ -306,9 +291,6 @@ void executeCommand(const ServoCommand &cmd)
             states[i].holdTime = cmd.holdMs;
             states[i].duration = 450;
             states[i].phase = MOVING_OPEN;
-
-            // ЗАЖИГАЕМ СРАЗУ
-            // setServoLedGroup(i, activeColor);
         }
     }
     // showLeds(); // Один раз обновили ленту после обработки всей маски
@@ -337,23 +319,19 @@ void onDataRecv(const uint8_t *mac_addr, const uint8_t *data, int len)
         memcpy(&cmd, data, sizeof(cmd));
         executeCommand(cmd);
     }
-    // Вариант 2: Пришел общий пакет для всей матрицы (широковещательный)
-    // else if (len == sizeof(FullMatrixCommand))
-    // {
-    //     FullMatrixCommand fullCmd;
-    //     memcpy(&fullCmd, data, sizeof(fullCmd));
+    else if (len == sizeof(LedColorCommand))
+    {
+        LedColorCommand cmd;
+        memcpy(&cmd, data, sizeof(cmd));
 
-    //     // Вытаскиваем маску именно для этого ID (0, 1, 2 или 3)
-    //     uint8_t myMask = fullCmd.masks[THIS_SLAVE_ID];
-
-    //     if (myMask > 0)
-    //     {
-    //         ServoCommand tempCmd;
-    //         tempCmd.servoMask = myMask;
-    //         tempCmd.holdMs = fullCmd.holdMs;
-    //         executeCommand(tempCmd);
-    //     }
-    // }
+        if (cmd.colorId < sizeof(COLOR_TABLE) / sizeof(CRGB))
+        {
+            // activeColor = COLOR_TABLE[cmd.colorId];
+            // FastLED.show();
+            activeColor = COLOR_TABLE[cmd.colorId];
+            refreshLedColors();
+        }
+    }
     else if (len == sizeof(CalibrationPacket))
     {
         CalibrationPacket pkt;

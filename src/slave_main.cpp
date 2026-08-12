@@ -365,7 +365,7 @@ void setup()
 {
     Serial.begin(115200);
 
-    // delay(2000); // Ждем стабилизации Serial
+    delay(2000); // Ждем стабилизации Serial
     Serial.printf("Slave %d starting...\n", THIS_SLAVE_ID);
 
     // Загрузка калибровочных офсетов из NVS
@@ -378,6 +378,15 @@ void setup()
     }
     prefs.end();
 
+    // 🟢 ВСТАВКА: Вывод загруженных офсетов и абсолютных углов в Serial
+    Serial.println("--- Loaded Servo Offsets ---");
+    for (int i = 0; i < 4; i++)
+    {
+        Serial.printf("  Servo %d -> Offset: %3d | Closed: %3d° | Open: %3d°\n", 
+                      i, currentOffsets[i], getClosedAngle(i), getOpenAngle(i));
+    }
+    Serial.println("----------------------------");
+
     indicator_init(); // Инициализация встроенного светодиода для индикации
 
     FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, NUM_LEDS);
@@ -385,17 +394,7 @@ void setup()
 
     FastLED.setBrightness(LED_BRIGHT);
 
-    // fill_solid(leds, NUM_LEDS, CRGB::Magenta1);
-    // FastLED.show();
-    // delay(5000);
-
-    // fill_solid(leds, NUM_LEDS, CRGB::Orange);
-    // FastLED.show();
-    // delay(5000);
-
-    // fill_solid(leds, NUM_LEDS, CRGB(255, 60, 0));
-    // FastLED.show();
-    // delay(5000);
+    
 
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     FastLED.show();
@@ -406,15 +405,7 @@ void setup()
     ESP32PWM::allocateTimer(2);
     ESP32PWM::allocateTimer(3);
 
-    // for (int i = 0; i < 4; i++)
-    // {
-    //     servos[i].setPeriodHertz(50);
-    //     servos[i].attach(SERVO_PINS[i], 500, 2400);
-    //     // Устанавливаем в закрытое положение сразу
-    //     uint8_t start = getClosedAngle(i);
-    //     servos[i].write(start);
-    //     currentAngles[i] = start;
-    // }
+   
 
     for (int i = 0; i < 4; i++)
     {

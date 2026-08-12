@@ -7,6 +7,16 @@
 static const char *AP_SSID = "KineticWall";
 static const char *AP_PASS = "12345678";
 
+static constexpr int CALIB_BASE_ANGLE = 90;
+
+// Текущие калибровочные offsets, хранящиеся на мастере.
+// [slave][servo]
+static int8_t servoOffsets[4][4] = {
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0}};
+
 MasterNetwork::MasterNetwork() : _server(80) {}
 
 void MasterNetwork::begin()
@@ -163,7 +173,7 @@ void MasterNetwork::registerHttpRoutes()
     broadcastLedColor(color);
 
     _server.send(200, "text/plain", "OK"); });
-    
+
     _server.on("/api/pattern", HTTP_POST, [this]()
                {
         String body = _server.arg("plain");
@@ -214,7 +224,41 @@ _server.send(200, "text/plain", "OK"); });
     _server.on("/calib", HTTP_GET, [this]()
                { _server.send(200, "text/html", CALIBRATION_PAGE); });
 
-    // 2. API калибровки
+    // 2. Текущее состояние калибровки
+    _server.on("/api/calib/state", HTTP_GET, [this]()
+               {
+    String json = "[";
+
+    for (uint8_t slave = 0; slave < 4; slave++)
+    {
+        if (slave > 0)
+            json += ",";
+
+        json += "[";
+
+        for (uint8_t servo = 0; servo < 4; servo++)
+        {
+            if (servo > 0)
+                json += ",";
+
+            int angle =
+                CALIB_BASE_ANGLE +
+                servoOffsets[slave][servo];
+
+            json += String(angle);
+        }
+
+        json += "]";
+    }
+
+    json += "]";
+
+    _server.send(
+        200,
+        "application/json",
+        json); });
+
+    // 3. API калибровки
     _server.on("/api/calib", HTTP_GET, [this]()
                {
     if (!_server.hasArg("slave") || !_server.hasArg("cmd"))
@@ -245,6 +289,15 @@ _server.send(200, "text/plain", "OK"); });
 
         pkt.servoIdx  = _server.arg("servo").toInt();
         pkt.offsetVal = _server.arg("val").toInt();
+
+        if (pkt.servoIdx >= 4)
+        {
+            _server.send(400, "text/plain", "Invalid Servo");
+            return;
+        }
+
+    // Сохраняем текущий offset на мастере
+    servoOffsets[slaveIdx][pkt.servoIdx] = pkt.offsetVal;
     }
     else if (pkt.cmdType == CMD_CALIB_SAVE)
     {

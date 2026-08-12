@@ -143,6 +143,7 @@ button{
 
 const MIN_OFFSET=-15;
 const MAX_OFFSET=15;
+const BASE_ANGLE=90;
 
 const offsets=[];
 
@@ -230,13 +231,45 @@ for(let slave=0;slave<4;slave++)
     grid.innerHTML+=html;
 }
 
+async function loadCalibrationState()
+{
+    try
+    {
+        const response=await fetch("/api/calib/state");
+
+        if(!response.ok)
+            throw new Error("HTTP "+response.status);
+
+        const angles=await response.json();
+
+        for(let slave=0;slave<4;slave++)
+        {
+            for(let servo=0;servo<4;servo++)
+            {
+                offsets[slave][servo]=
+                    angles[slave][servo]-BASE_ANGLE;
+
+                update(slave,servo);
+            }
+        }
+    }
+    catch(error)
+    {
+        console.error(
+            "Failed to load calibration state:",
+            error
+        );
+    }
+}
+
 function update(slave,servo)
 {
-    let v=offsets[slave][servo];
+    let offset=offsets[slave][servo];
+    let angle=BASE_ANGLE+offset;
 
     document.getElementById(
         `value-${slave}-${servo}`
-    ).innerText=(v>=0?"+":"")+v+"°";
+    ).innerText=angle+"°";
 }
 
 function change(slave,servo,delta)
@@ -281,6 +314,8 @@ function saveSlave(slave)
     ).innerText=
         "All offsets saved";
 }
+
+loadCalibrationState();
 
 </script>
 

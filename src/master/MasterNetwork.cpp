@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include "web/calibration_page.h"
 #include "web/Main_Page.h"
+#include "Preferences.h"
 
 // Локальные константы, убранные из глобальной видимости main
 static const char *AP_SSID = "KineticWall";
@@ -17,6 +18,8 @@ static int8_t servoOffsets[4][4] = {
     {0, 0, 0, 0},
     {0, 0, 0, 0}};
 
+static Preferences calibPrefs; // Для хранения калибровочных данных в NVS
+
 MasterNetwork::MasterNetwork() : _server(80) {}
 
 void MasterNetwork::begin()
@@ -24,11 +27,43 @@ void MasterNetwork::begin()
     setupWiFi();
     setupEspNow();
 
+    calibPrefs.begin("calib", false); // Открываем NVS для калибровки
+
+    for (uint8_t slave = 0; slave < 4; slave++)
+    {
+        for (uint8_t servo = 0; servo < 4; servo++)
+        {
+            char key[8];
+            snprintf(
+                key,
+                sizeof(key),
+                "s%u_%u",
+                slave,
+                servo);
+
+            servoOffsets[slave][servo] =
+                calibPrefs.getChar(key, 0);
+        }
+    }
+
     registerHttpRoutes();
 
     _server.begin();
 
     Serial.println("[HTTP] Server started");
+
+    // Для проверки
+    for (uint8_t slave = 0; slave < 4; slave++)
+    {
+        for (uint8_t servo = 0; servo < 4; servo++)
+        {
+            Serial.printf(
+                "[CALIB] Slave %u Servo %u offset = %d\n",
+                slave,
+                servo,
+                servoOffsets[slave][servo]);
+        }
+    }
 }
 
 void MasterNetwork::handle()
@@ -299,21 +334,58 @@ _server.send(200, "text/plain", "OK"); });
     // Сохраняем текущий offset на мастере
     servoOffsets[slaveIdx][pkt.servoIdx] = pkt.offsetVal;
     }
-    else if (pkt.cmdType == CMD_CALIB_SAVE)
-    {
-        if (!_server.hasArg("servo"))
-        {
-            _server.send(400, "text/plain", "Missing servo");
-            return;
-        }
 
-        pkt.servoIdx = _server.arg("servo").toInt();
-        pkt.offsetVal = 0;
-    }
-    else if (pkt.cmdType == CMD_CALIB_SAVE_ALL)
+   else if (pkt.cmdType == CMD_CALIB_SAVE)
     {
-        pkt.servoIdx = 0;
-        pkt.offsetVal = 0;
+    if (!_server.hasArg("servo"))
+    {
+        _server.send(400, "text/plain", "Missing servo");
+        return;
+    }
+
+    pkt.servoIdx = _server.arg("servo").toInt();
+
+    if (pkt.servoIdx >= 4)
+    {
+        _server.send(400, "text/plain", "Invalid Servo");
+        return;
+    }
+
+    pkt.offsetVal = 0;
+
+    char key[8];
+
+    snprintf(
+        key,
+        sizeof(key),
+        "s%u_%u",
+        slaveIdx,
+        pkt.servoIdx);
+
+    calibPrefs.putChar(
+        key,
+        servoOffsets[slaveIdx][pkt.servoIdx]);
+    }
+   else if (pkt.cmdType == CMD_CALIB_SAVE_ALL)
+    {
+    pkt.servoIdx = 0;
+    pkt.offsetVal = 0;
+
+    for (uint8_t servo = 0; servo < 4; servo++)
+    {
+        char key[8];
+
+        snprintf(
+            key,
+            sizeof(key),
+            "s%u_%u",
+            slaveIdx,
+            servo);
+
+        calibPrefs.putChar(
+            key,
+            servoOffsets[slaveIdx][servo]);
+    }
     }
     else
     {

@@ -5,6 +5,7 @@
 struct ServoCommand {
     uint8_t servoMask;
     uint16_t holdMs;
+    uint8_t breath;
 };
 
 // // Для широковещательных команд (всем сразу)

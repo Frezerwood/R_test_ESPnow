@@ -196,7 +196,6 @@ private:
     void setupEspNow();
     void registerHttpRoutes();
     bool addPeer(const uint8_t mac[6]);
-    bool broadcastPattern(uint8_t patternId);
 
     // Необходим статический метод для коллбэка отправки ESP-NOW
     static void onDataSent(const esp_now_send_info_t *tx_info, esp_now_send_status_t status);
@@ -246,6 +245,7 @@ const CellMap MATRIX_MAP[16] = {
 struct ServoCommand {
     uint8_t servoMask;
     uint16_t holdMs;
+    uint8_t breath;
 };
 
 // // Для широковещательных команд (всем сразу)
@@ -273,28 +273,6 @@ enum LedColor : uint8_t
 struct LedColorCommand
 {
     uint8_t colorId;
-};
-
-enum PatternId
-{
-    PATTERN_NONE,
-
-    PATTERN_WAVE,
-
-    PATTERN_ROWS,
-
-    PATTERN_EXPLOSION,
-
-    PATTERN_SNAKE,
-
-    PATTERN_CHECKMATE,
-
-    PATTERN_BREATH
-};
-
-struct PatternCommand
-{
-    uint8_t patternId;
 };
 
 // ==========================================
@@ -446,6 +424,7 @@ button{
 
 const MIN_OFFSET=-15;
 const MAX_OFFSET=15;
+const BASE_ANGLE=90;
 
 const offsets=[];
 
@@ -533,13 +512,45 @@ for(let slave=0;slave<4;slave++)
     grid.innerHTML+=html;
 }
 
+async function loadCalibrationState()
+{
+    try
+    {
+        const response=await fetch("/api/calib/state");
+
+        if(!response.ok)
+            throw new Error("HTTP "+response.status);
+
+        const angles=await response.json();
+
+        for(let slave=0;slave<4;slave++)
+        {
+            for(let servo=0;servo<4;servo++)
+            {
+                offsets[slave][servo]=
+                    angles[slave][servo]-BASE_ANGLE;
+
+                update(slave,servo);
+            }
+        }
+    }
+    catch(error)
+    {
+        console.error(
+            "Failed to load calibration state:",
+            error
+        );
+    }
+}
+
 function update(slave,servo)
 {
-    let v=offsets[slave][servo];
+    let offset=offsets[slave][servo];
+    let angle=BASE_ANGLE+offset;
 
     document.getElementById(
         `value-${slave}-${servo}`
-    ).innerText=(v>=0?"+":"")+v+"°";
+    ).innerText=angle+"°";
 }
 
 function change(slave,servo,delta)
@@ -584,6 +595,8 @@ function saveSlave(slave)
     ).innerText=
         "All offsets saved";
 }
+
+loadCalibrationState();
 
 </script>
 
@@ -810,7 +823,6 @@ board = esp32-c3-devkitm-1
 build_src_filter = +<slave_main.cpp>
                   +<indicator.cpp>
                   +<CalibrationService.cpp>
-                  +<slave/LedAnimator.cpp>
                   -<master_main.cpp>
 # Добавляем флаг идентификатора и флаги активации USB CDC
 build_flags = 
@@ -825,7 +837,6 @@ board = esp32-c3-devkitm-1
 build_src_filter = +<slave_main.cpp>
                   +<indicator.cpp>
                   +<CalibrationService.cpp>
-                  +<slave/LedAnimator.cpp>
                   -<master_main.cpp>
 # Добавляем флаг идентификатора и флаги активации USB CDC
 build_flags = 
@@ -840,7 +851,6 @@ board = esp32-c3-devkitm-1
 build_src_filter = +<slave_main.cpp>
                   +<indicator.cpp>
                   +<CalibrationService.cpp>
-                  +<slave/LedAnimator.cpp>
                   -<master_main.cpp>
 # Добавляем флаг идентификатора и флаги активации USB CDC
 build_flags = 
@@ -855,7 +865,6 @@ board = esp32-c3-devkitm-1
 build_src_filter = +<slave_main.cpp>
                   +<indicator.cpp>
                   +<CalibrationService.cpp>
-                  +<slave/LedAnimator.cpp>
                   -<master_main.cpp>
 # Добавляем флаг идентификатора и флаги активации USB CDC
 build_flags = 
@@ -1265,10 +1274,23 @@ void AnimationManager::setCells(
 #include <WiFi.h>
 #include "web/calibration_page.h"
 #include "web/Main_Page.h"
+#include "Preferences.h"
 
 // Локальные константы, убранные из глобальной видимости main
 static const char *AP_SSID = "KineticWall";
 static const char *AP_PASS = "12345678";
+
+static constexpr int CALIB_BASE_ANGLE = 90;
+
+// Текущие калибровочные offsets, хранящиеся на мастере.
+// [slave][servo]
+static int8_t servoOffsets[4][4] = {
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0}};
+
+static Preferences calibPrefs; // Для хранения калибровочных данных в NVS
 
 MasterNetwork::MasterNetwork() : _server(80) {}
 
@@ -1277,11 +1299,43 @@ void MasterNetwork::begin()
     setupWiFi();
     setupEspNow();
 
+    calibPrefs.begin("calib", false); // Открываем NVS для калибровки
+
+    for (uint8_t slave = 0; slave < 4; slave++)
+    {
+        for (uint8_t servo = 0; servo < 4; servo++)
+        {
+            char key[8];
+            snprintf(
+                key,
+                sizeof(key),
+                "s%u_%u",
+                slave,
+                servo);
+
+            servoOffsets[slave][servo] =
+                calibPrefs.getChar(key, 0);
+        }
+    }
+
     registerHttpRoutes();
 
     _server.begin();
 
     Serial.println("[HTTP] Server started");
+
+    // Для проверки
+    for (uint8_t slave = 0; slave < 4; slave++)
+    {
+        for (uint8_t servo = 0; servo < 4; servo++)
+        {
+            Serial.printf(
+                "[CALIB] Slave %u Servo %u offset = %d\n",
+                slave,
+                servo,
+                servoOffsets[slave][servo]);
+        }
+    }
 }
 
 void MasterNetwork::handle()
@@ -1407,17 +1461,6 @@ void MasterNetwork::registerAnimationCallbacks(
     _onStop = onStop;
 }
 
-// bool MasterNetwork::broadcastPattern(uint8_t patternId)
-// {
-//     PatternCommand cmd;
-//     cmd.patternId = patternId;
-
-//     return esp_now_send(
-//        // BROADCAST_MAC,
-//         (uint8_t *)&cmd,
-//         sizeof(cmd)) == ESP_OK;
-// }
-
 void MasterNetwork::registerHttpRoutes()
 {
     _server.on("/", HTTP_GET, [this]()
@@ -1437,7 +1480,7 @@ void MasterNetwork::registerHttpRoutes()
     broadcastLedColor(color);
 
     _server.send(200, "text/plain", "OK"); });
-    
+
     _server.on("/api/pattern", HTTP_POST, [this]()
                {
         String body = _server.arg("plain");
@@ -1488,7 +1531,41 @@ _server.send(200, "text/plain", "OK"); });
     _server.on("/calib", HTTP_GET, [this]()
                { _server.send(200, "text/html", CALIBRATION_PAGE); });
 
-    // 2. API калибровки
+    // 2. Текущее состояние калибровки
+    _server.on("/api/calib/state", HTTP_GET, [this]()
+               {
+    String json = "[";
+
+    for (uint8_t slave = 0; slave < 4; slave++)
+    {
+        if (slave > 0)
+            json += ",";
+
+        json += "[";
+
+        for (uint8_t servo = 0; servo < 4; servo++)
+        {
+            if (servo > 0)
+                json += ",";
+
+            int angle =
+                CALIB_BASE_ANGLE +
+                servoOffsets[slave][servo];
+
+            json += String(angle);
+        }
+
+        json += "]";
+    }
+
+    json += "]";
+
+    _server.send(
+        200,
+        "application/json",
+        json); });
+
+    // 3. API калибровки
     _server.on("/api/calib", HTTP_GET, [this]()
                {
     if (!_server.hasArg("slave") || !_server.hasArg("cmd"))
@@ -1519,22 +1596,68 @@ _server.send(200, "text/plain", "OK"); });
 
         pkt.servoIdx  = _server.arg("servo").toInt();
         pkt.offsetVal = _server.arg("val").toInt();
-    }
-    else if (pkt.cmdType == CMD_CALIB_SAVE)
-    {
-        if (!_server.hasArg("servo"))
+
+        if (pkt.servoIdx >= 4)
         {
-            _server.send(400, "text/plain", "Missing servo");
+            _server.send(400, "text/plain", "Invalid Servo");
             return;
         }
 
-        pkt.servoIdx = _server.arg("servo").toInt();
-        pkt.offsetVal = 0;
+    // Сохраняем текущий offset на мастере
+    servoOffsets[slaveIdx][pkt.servoIdx] = pkt.offsetVal;
     }
-    else if (pkt.cmdType == CMD_CALIB_SAVE_ALL)
+
+   else if (pkt.cmdType == CMD_CALIB_SAVE)
     {
-        pkt.servoIdx = 0;
-        pkt.offsetVal = 0;
+    if (!_server.hasArg("servo"))
+    {
+        _server.send(400, "text/plain", "Missing servo");
+        return;
+    }
+
+    pkt.servoIdx = _server.arg("servo").toInt();
+
+    if (pkt.servoIdx >= 4)
+    {
+        _server.send(400, "text/plain", "Invalid Servo");
+        return;
+    }
+
+    pkt.offsetVal = 0;
+
+    char key[8];
+
+    snprintf(
+        key,
+        sizeof(key),
+        "s%u_%u",
+        slaveIdx,
+        pkt.servoIdx);
+
+    calibPrefs.putChar(
+        key,
+        servoOffsets[slaveIdx][pkt.servoIdx]);
+    }
+   else if (pkt.cmdType == CMD_CALIB_SAVE_ALL)
+    {
+    pkt.servoIdx = 0;
+    pkt.offsetVal = 0;
+
+    for (uint8_t servo = 0; servo < 4; servo++)
+    {
+        char key[8];
+
+        snprintf(
+            key,
+            sizeof(key),
+            "s%u_%u",
+            slaveIdx,
+            servo);
+
+        calibPrefs.putChar(
+            key,
+            servoOffsets[slaveIdx][servo]);
+    }
     }
     else
     {
@@ -1594,158 +1717,6 @@ void loop() {
 }
 
 // ==========================================
-// FILE: src\slave\LedAnimator.cpp
-// ==========================================
-
-#include "LedAnimator.h"
-
-void LedAnimator::begin(CRGB *leds,
-                        uint16_t count)
-{
-    _leds = leds;
-    _count = count;
-}
-
-// void LedAnimator::setPattern(LedPattern p)
-// {
-//     _pattern = p;
-//     _startTime = millis();
-// }
-
-void LedAnimator::play(PatternId pattern)
-{
-    switch (pattern)
-    {
-        case PATTERN_BREATH:
-            setPattern(LED_BREATH);
-            break;
-
-        case PATTERN_SNAKE:
-            setPattern(LED_PULSE);
-            break;
-
-        case PATTERN_EXPLOSION:
-            setPattern(LED_SOLID);
-            break;
-
-        default:
-            setPattern(LED_OFF);
-            break;
-    }
-}
-
-void LedAnimator::setColor(const CRGB &color)
-{
-    _color = color;
-}
-
-void LedAnimator::setPattern(LedPattern p)
-{
-    _pattern = p;
-    _startTime = millis();
-}
-
-void LedAnimator::update()
-{
-    if (!_leds)
-        return;
-
-    switch (_pattern)
-    {
-        case LED_OFF:
-        {
-            fill_solid(_leds, _count, CRGB::Black);
-            break;
-        }
-
-        case LED_SOLID:
-        {
-            fill_solid(_leds, _count, _color);
-            break;
-        }
-
-        case LED_BREATH:
-        {
-            uint8_t b = beatsin8(
-                12,      // BPM
-                20,      // min
-                255);    // max
-
-            CRGB c = _color;
-            c.nscale8_video(b);
-
-            fill_solid(_leds, _count, c);
-            break;
-        }
-
-        case LED_PULSE:
-        {
-            uint8_t b = beatsin8(
-                40,
-                0,
-                255);
-
-            if (b < 180)
-                b = 0;
-
-            CRGB c = _color;
-            c.nscale8_video(b);
-
-            fill_solid(_leds, _count, c);
-            break;
-        }
-    }
-
-    //FastLED.show();
-}
-
-// ==========================================
-// FILE: src\slave\LedAnimator.h
-// ==========================================
-
-#pragma once
-
-#include <Arduino.h>
-#include <FastLED.h>
-#include "protocol.h"
-
-enum LedPattern
-{
-    LED_OFF,
-    LED_SOLID,
-    LED_BREATH,
-    LED_PULSE
-};
-
-class LedAnimator
-{
-public:
-
-    void begin(CRGB *leds,
-               uint16_t count);
-
-    void update();
-
-    void setPattern(LedPattern p);
-
-    void setColor(const CRGB &color);
-
-    void play(PatternId pattern);
-
-private:
-
-    CRGB *_leds = nullptr;
-
-    uint16_t _count = 0;
-
-    LedPattern _pattern = LED_OFF;
-
-    CRGB _color = CRGB::Red;
-
-    uint32_t _startTime = 0;
-};
-
-// ==========================================
 // FILE: src\slave_main.cpp
 // ==========================================
 
@@ -1762,7 +1733,6 @@ private:
 #include <Preferences.h>
 #include "web/Calibration_Page.h"
 #include "FastLED.h"
-#include "slave/LedAnimator.h"
 
 #define LED_PIN 10
 #define NUM_LEDS 16
@@ -1785,8 +1755,6 @@ static constexpr CRGB COLOR_TABLE[] =
 #define LEDS_PER_SERVO 4
 
 CRGB leds[NUM_LEDS];
-
-LedAnimator ledAnimator;
 
 // const CRGB activeColor = CRGB(255, 100, 0);
 // const CRGB activeColor = CRGB::Red; // Цвет для открытого состояния (R, G, B)
@@ -1836,17 +1804,6 @@ uint8_t clampAngle(int value)
     return (uint8_t)constrain(value, 0, 180);
 }
 
-void setServoPatternLed(uint8_t servoMask)
-{
-    if (servoMask == 0)
-    {
-        ledAnimator.setPattern(LED_OFF);
-        return;
-    }
-
-    ledAnimator.setPattern(LED_BREATH);
-}
-
 // Reserved for future direct RGB effects
 void setServoLedGroup(uint8_t servo, const CRGB &color)
 {
@@ -1871,11 +1828,10 @@ void setServoLedGroup(uint8_t servo, uint8_t brightness)
     }
 }
 
-// void showLeds()
-// {
-//     FastLED.show();
-// }
-
+void showLeds()
+{
+    FastLED.show();
+}
 uint8_t getClosedAngle(uint8_t idx)
 {
     return clampAngle(CENTER_ANGLE + currentOffsets[idx]);
@@ -1901,7 +1857,7 @@ void refreshLedColors()
         setServoLedGroup(i, brightness);
     }
 
-    // FastLED.show();
+    FastLED.show();
 }
 
 // Математика Ease-In-Out
@@ -1917,7 +1873,7 @@ float fEaseInOut(float t)
 void updateServos()
 {
     unsigned long now = millis();
-    // bool needShow = false;
+    bool needShow = false;
 
     for (int i = 0; i < 4; i++)
     {
@@ -1950,24 +1906,24 @@ void updateServos()
             currentAngles[i] = (uint8_t)round(angleF);
             servos[i].write(currentAngles[i]);
 
-            // // Плавная яркость по реальному углу сервы
-            // float ratio = (angleF - getClosedAngle(i)) /
-            //               (float)(getOpenAngle(i) - getClosedAngle(i));
+            // Плавная яркость по реальному углу сервы
+            float ratio = (angleF - getClosedAngle(i)) /
+                          (float)(getOpenAngle(i) - getClosedAngle(i));
 
-            // ratio = constrain(ratio, 0.0f, 1.0f);
+            ratio = constrain(ratio, 0.0f, 1.0f);
 
-            // uint8_t brightness = (uint8_t)(ratio * 255.0f);
+            uint8_t brightness = (uint8_t)(ratio * 255.0f);
 
-            // setServoLedGroup(i, brightness);
+            setServoLedGroup(i, brightness);
 
-            // needShow = true;
+            needShow = true;
         }
 
         else if (states[i].phase == HOLDING)
         {
 
-            // setServoLedGroup(i, 255);
-            // needShow = true;
+            setServoLedGroup(i, 255);
+            needShow = true;
             if (now - states[i].startTime >= states[i].holdTime)
             {
                 states[i].phase = MOVING_CLOSE;
@@ -1976,15 +1932,15 @@ void updateServos()
                 states[i].startTime = now;
                 states[i].duration = 500;
 
-                // needShow = true;
+                needShow = true;
             }
         }
     }
 
-    // if (needShow)
-    // {
-    //     showLeds(); // Обновляем ленту только если какой-то диод реально выключился
-    // }
+    if (needShow)
+    {
+        showLeds(); // Обновляем ленту только если какой-то диод реально выключился
+    }
 }
 
 // --------------------------------------------------
@@ -2047,9 +2003,6 @@ void handleCalibrationSaveAll()
 
 void executeCommand(const ServoCommand &cmd)
 {
-
-    setServoPatternLed(cmd.servoMask);
-
     for (int i = 0; i < 4; i++)
     {
         if ((cmd.servoMask >> i) & 0x01)
@@ -2124,30 +2077,6 @@ void onDataRecv(const uint8_t *mac_addr, const uint8_t *data, int len)
             break;
         }
     }
-    else if (len == sizeof(PatternCommand))
-    {
-        PatternCommand cmd;
-        memcpy(&cmd, data, sizeof(cmd));
-
-        switch (cmd.patternId)
-        {
-        case PATTERN_BREATH:
-            ledAnimator.setPattern(LED_BREATH);
-            break;
-
-        case PATTERN_SNAKE:
-            ledAnimator.setPattern(LED_PULSE);
-            break;
-
-        case PATTERN_EXPLOSION:
-            ledAnimator.setPattern(LED_SOLID);
-            break;
-
-        default:
-            ledAnimator.setPattern(LED_OFF);
-            break;
-        }
-    }
 }
 
 // --------------------------------------------------
@@ -2158,7 +2087,7 @@ void setup()
 {
     Serial.begin(115200);
 
-    // delay(2000); // Ждем стабилизации Serial
+    delay(2000); // Ждем стабилизации Serial
     Serial.printf("Slave %d starting...\n", THIS_SLAVE_ID);
 
     // Загрузка калибровочных офсетов из NVS
@@ -2171,6 +2100,15 @@ void setup()
     }
     prefs.end();
 
+    // 🟢 ВСТАВКА: Вывод загруженных офсетов и абсолютных углов в Serial
+    Serial.println("--- Loaded Servo Offsets ---");
+    for (int i = 0; i < 4; i++)
+    {
+        Serial.printf("  Servo %d -> Offset: %3d | Closed: %3d° | Open: %3d°\n", 
+                      i, currentOffsets[i], getClosedAngle(i), getOpenAngle(i));
+    }
+    Serial.println("----------------------------");
+
     indicator_init(); // Инициализация встроенного светодиода для индикации
 
     FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, NUM_LEDS);
@@ -2178,11 +2116,7 @@ void setup()
 
     FastLED.setBrightness(LED_BRIGHT);
 
-    ledAnimator.begin(leds, NUM_LEDS);
-
-    ledAnimator.setColor(CRGB::Red);
-
-    ledAnimator.setPattern(LED_OFF);
+    
 
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     FastLED.show();
@@ -2192,6 +2126,8 @@ void setup()
     ESP32PWM::allocateTimer(1);
     ESP32PWM::allocateTimer(2);
     ESP32PWM::allocateTimer(3);
+
+   
 
     for (int i = 0; i < 4; i++)
     {
@@ -2249,6 +2185,4 @@ void loop()
 
     // Вызываем обновление физики как можно чаще
     updateServos();
-    ledAnimator.update();
-    FastLED.show();
 }
